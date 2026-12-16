@@ -463,10 +463,22 @@
     <!-- Script Principal (Supabase + LocalStorage + Fichas) -->
     <script type="module">
         // Configuração Supabase do projeto Personale (Project ID: sondkulihexjntlstucp)
-        const supabaseConfig = window.PERSONALE_SUPABASE_CONFIG || {
+        const rawConfig = window.PERSONALE_SUPABASE_CONFIG || {
             url: 'https://sondkulihexjntlstucp.supabase.co',
             anonKey: 'sb_publishable_m51zXOELRYHfMTgcKr36eQ_iI3Cf5yZ',
             table: 'personale_students'
+        };
+
+        // Garante a URL correta do projeto caso exista referência antiga sem 'x'
+        const normalizedUrl = String(rawConfig.url || '')
+            .replace('sondkuliheqjntlstucp', 'sondkulihexjntlstucp')
+            .trim();
+
+        const supabaseConfig = {
+            ...rawConfig,
+            url: normalizedUrl,
+            anonKey: String(rawConfig.anonKey || '').trim(),
+            table: String(rawConfig.table || 'personale_students').trim()
         };
 
         let isCloudConnected = false;
