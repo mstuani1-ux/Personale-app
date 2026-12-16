@@ -153,6 +153,13 @@
                     <button onclick="setPeriodFilter('MANHÃ')" id="filter-MANHÃ" class="period-btn py-1.5 rounded-md text-personale-purple hover:text-personale-navy transition">Manhã</button>
                     <button onclick="setPeriodFilter('TARDE/NOITE')" id="filter-TARDE/NOITE" class="period-btn py-1.5 rounded-md text-personale-purple hover:text-personale-navy transition">Tarde/Noite</button>
                 </div>
+                <div class="flex items-center justify-between pt-0.5 px-1">
+                    <button onclick="toggleShowInactiveFilter()" id="toggle-inactive-filter-btn" class="text-[11px] font-semibold text-personale-purple hover:text-personale-navy flex items-center gap-1 transition">
+                        <i data-lucide="user-minus" class="w-3.5 h-3.5"></i>
+                        <span id="inactive-filter-label">Ocultando inativos</span>
+                    </button>
+                    <span id="inactive-count-badge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white text-slate-500 border border-personale-lilac">0 inativos</span>
+                </div>
             </div>
 
             <!-- Students List -->
@@ -184,8 +191,12 @@
                             </div>
                             <div class="flex items-center gap-2 pt-1">
                                 <h2 id="detail-name" class="text-xl sm:text-2xl font-bold text-personale-navy">Nome do Aluno</h2>
+                                <span id="detail-inactive-badge" class="hidden text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-200">Inativo</span>
                                 <button id="pin-student-btn" onclick="togglePinCurrentStudent()" title="Fixar na barra Ativos Agora" class="p-1.5 rounded-lg border border-slate-200 hover:bg-personale-purpleLight text-slate-500 transition">
                                     <i data-lucide="pin" class="w-4 h-4"></i>
+                                </button>
+                                <button id="toggle-inactive-btn" onclick="toggleCurrentStudentInactive()" title="Marcar/Desmarcar como Inativo" class="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600 transition">
+                                    <i data-lucide="user-x" class="w-4 h-4"></i>
                                 </button>
                                 <button onclick="openEditProfileModal()" title="Editar Dados / Anamnese" class="p-1.5 rounded-lg border border-slate-200 hover:bg-personale-purpleLight text-slate-500 transition">
                                     <i data-lucide="edit-3" class="w-4 h-4"></i>
@@ -392,6 +403,17 @@
                     <textarea id="form-medical" rows="3" placeholder="Ex: Condromalácia patelar joelho direito, evitar impacto..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none"></textarea>
                 </div>
 
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex items-center justify-between gap-3">
+                    <div>
+                        <p class="text-xs font-bold text-personale-navy">Status do Aluno</p>
+                        <p class="text-[11px] text-slate-500">Alunos inativos não aparecem entre os ativos por padrão.</p>
+                    </div>
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                        <input type="checkbox" id="form-inactive" class="rounded text-rose-600 focus:ring-rose-500 w-4 h-4">
+                        <span class="text-xs font-semibold text-rose-700">Marcar como Inativo</span>
+                    </label>
+                </div>
+
                 <div class="pt-2 flex items-center justify-between border-t border-slate-200">
                     <button type="button" id="delete-student-btn" onclick="deleteCurrentStudent()" class="hidden text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-lg transition">
                         Excluir Aluno
@@ -494,6 +516,7 @@
         let selectedStudentId = null;
         let activeWorkoutIndex = 0;
         let periodFilter = 'TODOS';
+        let showInactiveStudents = false;
         let pinnedStudentIds = [];
         let loadChartInstance = null;
         let pendingImportedStudents = [];
@@ -781,19 +804,45 @@
             renderStudentsList();
         };
 
+        window.toggleShowInactiveFilter = function() {
+            showInactiveStudents = !showInactiveStudents;
+            renderStudentsList();
+        };
+
+        window.toggleCurrentStudentInactive = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+            st.inactive = !Boolean(st.inactive);
+            if (st.inactive) {
+                pinnedStudentIds = pinnedStudentIds.filter(pid => pid !== st.id);
+            }
+            renderAll();
+            renderStudentDetail(st);
+            await saveStudentToCloud(st);
+            showToast(st.inactive ? `${st.name} marcado(a) como inativo(a).` : `${st.name} reativado(a)!`);
+        };
+
         document.getElementById('search-student').addEventListener('input', renderStudentsList);
 
         function renderStudentsList() {
             const container = document.getElementById('students-list');
             const query = (document.getElementById('search-student').value || '').toLowerCase().trim();
 
+            const inactiveCount = students.filter(s => Boolean(s.inactive)).length;
+            const countBadge = document.getElementById('inactive-count-badge');
+            const filterLabel = document.getElementById('inactive-filter-label');
+            if (countBadge) countBadge.textContent = `${inactiveCount} inativo${inactiveCount === 1 ? '' : 's'}`;
+            if (filterLabel) filterLabel.textContent = showInactiveStudents ? 'Exibindo inativos' : 'Ocultando inativos';
+
             const filtered = students.filter(st => {
+                const isInactive = Boolean(st.inactive);
+                const matchesStatus = showInactiveStudents ? true : !isInactive;
                 const matchesPeriod = periodFilter === 'TODOS' || (st.period || '').toUpperCase() === periodFilter;
                 const matchesSearch = !query ||
                     (st.name || '').toLowerCase().includes(query) ||
                     (st.time || '').toLowerCase().includes(query) ||
                     (st.goal || '').toLowerCase().includes(query);
-                return matchesPeriod && matchesSearch;
+                return matchesStatus && matchesPeriod && matchesSearch;
             });
 
             if (filtered.length === 0) {
@@ -803,16 +852,18 @@
 
             container.innerHTML = filtered.map(st => {
                 const isSelected = st.id === selectedStudentId;
+                const isInactive = Boolean(st.inactive);
                 const lastAtt = st.attendance && st.attendance.length > 0 ? st.attendance[0].date : null;
                 const isMorning = (st.period || '').toUpperCase() === 'MANHÃ';
                 return `
-                    <button onclick="selectStudent('${st.id}')" class="w-full text-left p-3.5 transition flex items-center justify-between gap-2 ${isSelected ? 'bg-personale-purpleLight border-l-4 border-personale-purple' : 'hover:bg-personale-purpleLight/40'}">
+                    <button onclick="selectStudent('${st.id}')" class="w-full text-left p-3.5 transition flex items-center justify-between gap-2 ${isSelected ? 'bg-personale-purpleLight border-l-4 border-personale-purple' : 'hover:bg-personale-purpleLight/40'} ${isInactive ? 'opacity-70' : ''}">
                         <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-1.5 mb-0.5">
+                            <div class="flex items-center gap-1.5 mb-0.5 flex-wrap">
                                 <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${isMorning ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800'}">${st.period || 'MANHÃ'}</span>
                                 ${st.time ? `<span class="text-[11px] font-semibold text-slate-500">${st.time}</span>` : ''}
+                                ${isInactive ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">INATIVO</span>` : ''}
                             </div>
-                            <p class="font-bold text-sm text-personale-navy truncate">${st.name}</p>
+                            <p class="font-bold text-sm text-personale-navy truncate ${isInactive ? 'line-through decoration-rose-400' : ''}">${st.name}</p>
                             <p class="text-[11px] text-slate-500 truncate">${st.frequency || '3x na semana'} • ${(st.workouts || []).length} treino(s)${lastAtt ? ` • Últ: ${lastAtt}` : ''}</p>
                         </div>
                         <i data-lucide="chevron-right" class="w-4 h-4 text-personale-purple/50 shrink-0"></i>
@@ -849,6 +900,17 @@
             document.getElementById('detail-name').textContent = st.name;
             document.getElementById('detail-goal').textContent = st.goal || 'Não informado';
             document.getElementById('detail-medical').textContent = st.medicalHistory || 'Nenhuma restrição relatada.';
+
+            const isInactive = Boolean(st.inactive);
+            const inactiveBadge = document.getElementById('detail-inactive-badge');
+            const inactiveBtn = document.getElementById('toggle-inactive-btn');
+            if (inactiveBadge) {
+                inactiveBadge.classList.toggle('hidden', !isInactive);
+            }
+            if (inactiveBtn) {
+                inactiveBtn.title = isInactive ? 'Reativar aluno' : 'Marcar aluno como inativo';
+                inactiveBtn.className = `p-1.5 rounded-lg border transition ${isInactive ? 'bg-rose-600 text-white border-rose-600' : 'border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600'}`;
+            }
 
             // Botão Pin
             const pinBtn = document.getElementById('pin-student-btn');
@@ -889,7 +951,9 @@
 
         function renderPinnedBar() {
             const bar = document.getElementById('pinned-students-bar');
-            const pinned = pinnedStudentIds.map(id => students.find(s => s.id === id)).filter(Boolean);
+            const pinned = pinnedStudentIds
+                .map(id => students.find(s => s.id === id))
+                .filter(st => st && !Boolean(st.inactive));
             if (pinned.length === 0) {
                 bar.innerHTML = `<span class="text-xs text-slate-300 italic">Clique no ícone de alfinete na ficha de um aluno para fixá-lo aqui.</span>`;
                 return;
@@ -1292,6 +1356,7 @@
             document.getElementById('form-start-date').value = getTodayBR();
             document.getElementById('form-goal').value = '';
             document.getElementById('form-medical').value = '';
+            document.getElementById('form-inactive').checked = false;
             document.getElementById('delete-student-btn').classList.add('hidden');
 
             const modal = document.getElementById('student-modal');
@@ -1312,6 +1377,7 @@
             document.getElementById('form-start-date').value = st.startDate || '';
             document.getElementById('form-goal').value = st.goal || '';
             document.getElementById('form-medical').value = st.medicalHistory || '';
+            document.getElementById('form-inactive').checked = Boolean(st.inactive);
             document.getElementById('delete-student-btn').classList.remove('hidden');
 
             const modal = document.getElementById('student-modal');
@@ -1328,6 +1394,7 @@
         window.handleSaveStudent = async function(e) {
             e.preventDefault();
             const existingId = document.getElementById('form-student-id').value;
+            const inactive = document.getElementById('form-inactive').checked;
             const payload = {
                 name: document.getElementById('form-name').value.trim(),
                 period: document.getElementById('form-period').value,
@@ -1336,13 +1403,17 @@
                 frequency: document.getElementById('form-frequency').value,
                 startDate: document.getElementById('form-start-date').value.trim() || getTodayBR(),
                 goal: document.getElementById('form-goal').value.trim() || 'Condicionamento e Hipertrofia',
-                medicalHistory: document.getElementById('form-medical').value.trim()
+                medicalHistory: document.getElementById('form-medical').value.trim(),
+                inactive
             };
 
             if (existingId) {
                 const st = students.find(s => s.id === existingId);
                 if (st) {
                     Object.assign(st, payload);
+                    if (inactive) {
+                        pinnedStudentIds = pinnedStudentIds.filter(pid => pid !== st.id);
+                    }
                     closeStudentModal();
                     renderAll();
                     renderStudentDetail(st);
@@ -1474,6 +1545,7 @@
                         startDate: getTodayBR(),
                         goal,
                         medicalHistory: medical,
+                        inactive: false,
                         workouts: [
                             {
                                 id: 'w_imp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
