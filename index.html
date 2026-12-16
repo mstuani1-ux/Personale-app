@@ -1079,9 +1079,14 @@
                     <div class="p-3.5 sm:px-5 hover:bg-personale-purpleLight/20 transition space-y-2.5">
                         <div class="flex items-start justify-between gap-2">
                             <input type="text" value="${escapeHtml(ex.name || '')}" onchange="updateExerciseField(${idx}, 'name', this.value)" placeholder="Nome do exercício" class="font-bold text-personale-navy text-sm sm:text-base bg-transparent border-b border-transparent focus:border-personale-magenta focus:outline-none flex-1">
-                            <button onclick="deleteExercise(${idx})" title="Remover exercício" class="text-slate-400 hover:text-rose-600 p-1 rounded transition">
-                                <i data-lucide="trash-2" class="w-4 h-4"></i>
-                            </button>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button onclick="copyExerciseToOtherWorkout(${idx})" title="Copiar exercício para outro treino" class="text-slate-400 hover:text-personale-purple hover:bg-personale-purpleLight p-1 rounded transition">
+                                    <i data-lucide="copy" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteExercise(${idx})" title="Remover exercício" class="text-slate-400 hover:text-rose-600 p-1 rounded transition">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -1156,6 +1161,66 @@
             st.workouts[activeWorkoutIndex].exercises.splice(exIndex, 1);
             renderActiveWorkout(st);
             await saveStudentToCloud(st);
+        };
+
+        window.copyExerciseToOtherWorkout = async function(exIndex) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.workouts || !st.workouts[activeWorkoutIndex]) return;
+
+            const sourceWorkout = st.workouts[activeWorkoutIndex];
+            const sourceEx = (sourceWorkout.exercises || [])[exIndex];
+            if (!sourceEx) return;
+
+            // Se o aluno tiver apenas uma divisão de treino, cria a próxima divisão automaticamente
+            let targetWorkout = null;
+            if (st.workouts.length === 1) {
+                const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+                const nextLetter = letters[st.workouts.length] || (st.workouts.length + 1);
+                targetWorkout = {
+                    id: 'w_' + Date.now(),
+                    name: `Treino ${nextLetter}`,
+                    focus: 'Geral',
+                    updatedAt: getTodayBR(),
+                    exercises: []
+                };
+                st.workouts.push(targetWorkout);
+                renderWorkoutTabs(st);
+            } else {
+                const otherWorkouts = st.workouts
+                    .map((w, i) => ({ workout: w, index: i }))
+                    .filter(item => item.index !== activeWorkoutIndex);
+
+                // Se houver apenas um outro treino, copia direto para ele; se houver vários, pede o número da opção
+                if (otherWorkouts.length === 1) {
+                    targetWorkout = otherWorkouts[0].workout;
+                } else {
+                    const optionsText = otherWorkouts
+                        .map((item, i) => `${i + 1} - ${item.workout.name}${item.workout.focus ? ` (${item.workout.focus})` : ''}`)
+                        .join('\n');
+                    const choice = window.prompt(
+                        `Copiar "${sourceEx.name || 'Exercício'}" de ${sourceWorkout.name} para qual treino?\n\n${optionsText}\n\nDigite o número da opção:`,
+                        '1'
+                    );
+                    if (choice === null) return;
+                    const chosenIdx = parseInt(choice.trim(), 10) - 1;
+                    if (isNaN(chosenIdx) || !otherWorkouts[chosenIdx]) {
+                        showToast('Opção de treino inválida.', 'error');
+                        return;
+                    }
+                    targetWorkout = otherWorkouts[chosenIdx].workout;
+                }
+            }
+
+            if (!targetWorkout.exercises) targetWorkout.exercises = [];
+            const clonedExercise = {
+                ...JSON.parse(JSON.stringify(sourceEx)),
+                id: 'ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                history: []
+            };
+            targetWorkout.exercises.push(clonedExercise);
+
+            await saveStudentToCloud(st);
+            showToast(`"${clonedExercise.name || 'Exercício'}" copiado para ${targetWorkout.name}!`);
         };
 
         window.updateExerciseField = async function(exIndex, field, newValue) {
