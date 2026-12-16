@@ -505,23 +505,61 @@
         import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
-        // 1. CONFIGURAÇÃO FIREBASE & SINCRONIZAÇÃO
+        // 1. CONFIGURAÇÃO NUVEM (FIREBASE / SUPABASE) & SINCRONIZAÇÃO
         // ==========================================
         const appId = typeof __app_id !== 'undefined' ? __app_id : 'personal-pro-default';
-        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+        const firebaseConfig = typeof window.PERSONALE_FIREBASE_CONFIG !== 'undefined' && window.PERSONALE_FIREBASE_CONFIG
+            ? window.PERSONALE_FIREBASE_CONFIG
+            : (typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null);
+
+        // Configure aqui sua URL e Publishable/Anon Key do Supabase para sincronizar PC e Celular:
+        // Exemplo: { url: 'https://SEU-PROJETO.supabase.co', anonKey: 'SUA_ANON_KEY', table: 'personale_students' }
+        const supabaseConfig = typeof window.PERSONALE_SUPABASE_CONFIG !== 'undefined' && window.PERSONALE_SUPABASE_CONFIG
+            ? window.PERSONALE_SUPABASE_CONFIG
+            : {
+                url: 'https://sondkuliheqjntlstucp.supabase.co',
+                anonKey: 'sb_publishable_m51zXOELRYHfMTgcKr36eQ_iI3Cf5yZ',
+                table: 'personale_students'
+            };
 
         let db = null;
         let auth = null;
         let currentUser = null;
         let isCloudConnected = false;
+        let cloudProvider = 'local'; // 'supabase' | 'firebase' | 'local'
+        let supabasePollTimer = null;
+        const LOCAL_STORAGE_KEY = 'personale_students_v1';
 
-        // Estado Global da Aplicação
+        // Estado global da aplicação
         let students = [];
         let selectedStudentId = null;
         let activeWorkoutIndex = 0;
         let periodFilter = 'TODOS';
         let pinnedStudentIds = [];
         let loadChartInstance = null;
+
+        function loadLocalStudents() {
+            try {
+                const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        return parsed;
+                    }
+                }
+            } catch (e) {
+                console.warn('Não foi possível ler do localStorage:', e);
+            }
+            return JSON.parse(JSON.stringify(INITIAL_SEED_STUDENTS));
+        }
+
+        function saveLocalStudents(list) {
+            try {
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(list));
+            } catch (e) {
+                console.warn('Não foi possível salvar no localStorage:', e);
+            }
+        }
 
         // Helper de Data Formatada (DD/MM/YYYY)
         function getTodayFormatted() {
@@ -960,19 +998,119 @@
         // ==========================================
         // 3. INICIALIZAÇÃO DO BANCO DE DADOS EM NUVEM
         // ==========================================
+        async function supabaseRequest(path, method = 'GET', bodyObj = null) {
+            if (!supabaseConfig || !supabaseConfig.url || !supabaseConfig.anonKey) {
+                throw new Error('Configuração do Supabase incompleta');
+            }
+            const baseUrl = supabaseConfig.url.replace(/\/+$/, '');
+            const headers = {
+                'apikey': supabaseConfig.anonKey,
+                'Authorization': `Bearer ${supabaseConfig.anonKey}`,
+                'Content-Type': 'application/json'
+            };
+            if (method === 'POST') {
+                headers['Prefer'] = 'resolution=merge-duplicates,return=minimal';
+            }
+
+            const response = await fetch(`${baseUrl}/rest/v1/${path}`, {
+                method,
+                headers,
+                body: bodyObj ? JSON.stringify(bodyObj) : null
+            });
+
+            if (!response.ok) {
+                const errText = await response.text();
+                throw new Error(`Supabase HTTP ${response.status}: ${errText}`);
+            }
+
+            if (method === 'GET') {
+                return await response.json();
+            }
+            return true;
+        }
+
+        async function syncFromSupabase(isInitial = false) {
+            const tableName = (supabaseConfig && supabaseConfig.table) || 'personale_students';
+            const rows = await supabaseRequest(`${tableName}?select=id,data`, 'GET');
+
+            if (!Array.isArray(rows) || rows.length === 0) {
+                if (isInitial) {
+                    const seed = loadLocalStudents();
+                    for (const st of seed) {
+                        await supabaseRequest(`${tableName}?on_conflict=id`, 'POST', { id: st.id, data: st });
+                    }
+                    students = seed;
+                    saveLocalStudents(students);
+                    if (!selectedStudentId && students.length > 0) selectedStudentId = students[0].id;
+                    renderAll();
+                }
+                return;
+            }
+
+            const loaded = rows
+                .map(r => ({ ...(r.data || {}), id: r.id }))
+                .filter(item => item && item.name);
+
+            loaded.sort((a, b) => (a.order || 999) - (b.order || 999));
+            students = loaded;
+            saveLocalStudents(students);
+
+            if (!selectedStudentId && students.length > 0) {
+                selectedStudentId = students[0].id;
+            } else if (selectedStudentId && !students.find(s => s.id === selectedStudentId)) {
+                selectedStudentId = students.length > 0 ? students[0].id : null;
+            }
+
+            renderAll();
+        }
+
         async function initApp() {
             lucide.createIcons();
             setupEventListeners();
 
+            // Prioridade 1: Supabase
+            if (supabaseConfig && supabaseConfig.url && supabaseConfig.anonKey) {
+                try {
+                    cloudProvider = 'supabase';
+                    updateSyncBadge('saving', 'Conectando Supabase...');
+                    await syncFromSupabase(true);
+                    isCloudConnected = true;
+                    updateSyncBadge('online', 'Sincronizado (Supabase)');
+
+                    // Atualiza periodicamente para refletir alterações feitas no celular ou PC
+                    if (supabasePollTimer) clearInterval(supabasePollTimer);
+                    supabasePollTimer = setInterval(async () => {
+                        if (!isCloudConnected) return;
+                        try {
+                            await syncFromSupabase(false);
+                        } catch (pollErr) {
+                            console.warn('Falha ao atualizar do Supabase:', pollErr);
+                        }
+                    }, 8000);
+                    return;
+                } catch (supErr) {
+                    console.warn('Supabase indisponível neste ambiente, usando armazenamento local:', supErr);
+                    isCloudConnected = false;
+                    cloudProvider = 'local';
+                    updateSyncBadge('offline', 'Modo Local (Salvo no Navegador)');
+                    students = loadLocalStudents();
+                    renderAll();
+                    if (students.length > 0) selectStudent(students[0].id);
+                    return;
+                }
+            }
+
             if (!firebaseConfig) {
-                updateSyncBadge('offline', 'Modo Local (Sem Nuvem)');
-                students = JSON.parse(JSON.stringify(INITIAL_SEED_STUDENTS));
+                cloudProvider = 'local';
+                updateSyncBadge('offline', 'Modo Local (Salvo no Navegador)');
+                students = loadLocalStudents();
                 renderAll();
                 if (students.length > 0) selectStudent(students[0].id);
                 return;
             }
 
             try {
+                cloudProvider = 'firebase';
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
                 db = getFirestore(app);
@@ -1049,14 +1187,35 @@
 
         // Persistência Automática em Tempo Real
         async function saveStudentToCloud(studentObj) {
-            // Atualiza estado local imediatamente para UI instantânea
+            // Atualiza estado local e localStorage imediatamente para UI instantânea
             const idx = students.findIndex(s => s.id === studentObj.id);
             if (idx !== -1) {
                 students[idx] = studentObj;
             } else {
                 students.push(studentObj);
             }
+            saveLocalStudents(students);
             renderAll();
+
+            if (isCloudConnected && cloudProvider === 'supabase') {
+                try {
+                    updateSyncBadge('saving', 'Salvando Supabase...');
+                    const tableName = (supabaseConfig && supabaseConfig.table) || 'personale_students';
+                    await supabaseRequest(`${tableName}?on_conflict=id`, 'POST', {
+                        id: studentObj.id,
+                        data: studentObj,
+                        updated_at: new Date().toISOString()
+                    });
+                    setTimeout(() => updateSyncBadge('online', 'Sincronizado (Supabase)'), 400);
+                } catch (e) {
+                    console.warn("Falha ao salvar no Supabase (mantido localmente):", e);
+                    isCloudConnected = false;
+                    cloudProvider = 'local';
+                    updateSyncBadge('offline', 'Modo Local (Salvo no Navegador)');
+                    showToast("Salvo localmente neste navegador.", "info");
+                }
+                return;
+            }
 
             if (isCloudConnected && currentUser && db) {
                 try {
@@ -1065,80 +1224,45 @@
                     await setDoc(docRef, studentObj);
                     setTimeout(() => updateSyncBadge('online', 'Sincronizado (Nuvem)'), 400);
                 } catch (e) {
-                    console.error("Erro ao salvar:", e);
+                    console.error("Erro ao salvar na nuvem:", e);
+                    updateSyncBadge('error', 'Erro ao salvar');
                     showToast("Erro ao sincronizar na nuvem.", "error");
                 }
             }
         }
 
         // ==========================================
-        // 4. RENDERIZAÇÃO DA INTERFACE
+        // 4. RENDERIZAÇÃO DA INTERFACE (SIDEBAR & BARRA RÁPIDA)
         // ==========================================
         function renderAll() {
-            renderSidebarList();
             renderPinnedBar();
-            renderSelectedStudent();
+            renderSidebarList();
+            renderStudentDetail();
             lucide.createIcons();
         }
 
-        function renderSidebarList() {
-            const listEl = document.getElementById('students-list');
-            const searchQuery = document.getElementById('search-student').value.toLowerCase().trim();
-
-            const filtered = students.filter(st => {
-                const matchesPeriod = periodFilter === 'TODOS' || st.period === periodFilter;
-                const matchesSearch = !searchQuery || 
-                    st.name.toLowerCase().includes(searchQuery) || 
-                    (st.time && st.time.toLowerCase().includes(searchQuery)) ||
-                    (st.goal && st.goal.toLowerCase().includes(searchQuery));
-                return matchesPeriod && matchesSearch;
-            });
-
-            if (filtered.length === 0) {
-                listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Nenhum aluno encontrado para este filtro.</div>`;
-                return;
-            }
-
-            listEl.innerHTML = filtered.map(st => {
-                const isSelected = st.id === selectedStudentId;
-                const isMorning = st.period === 'MANHÃ';
-                const badgeStyle = isMorning ? 'bg-personale-purpleLight text-personale-purple' : 'bg-personale-navy/10 text-personale-navy';
-                const hasRestriction = st.medical && !st.medical.toLowerCase().includes('sem restri');
-
-                return `
-                    <div onclick="selectStudent('${st.id}')" class="p-3.5 cursor-pointer transition flex items-center justify-between gap-2 ${isSelected ? 'bg-personale-purpleLight/80 border-l-4 border-personale-magenta' : 'hover:bg-personale-purpleLight/30'}">
-                        <div class="min-w-0 flex-1">
-                            <div class="flex items-center gap-1.5 mb-1">
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeStyle}">${st.period} ${st.time ? '• ' + st.time : ''}</span>
-                                ${hasRestriction ? '<span title="Possui observação clínica" class="w-2 h-2 rounded-full bg-rose-500"></span>' : ''}
-                            </div>
-                            <h4 class="font-semibold text-sm text-personale-navy truncate">${st.name}</h4>
-                            <p class="text-xs text-slate-500 truncate">${st.frequency || ''} • ${st.workouts ? st.workouts.length + ' treinos' : 'Sem treinos'}</p>
-                        </div>
-                        <i data-lucide="chevron-right" class="w-4 h-4 ${isSelected ? 'text-personale-magenta' : 'text-slate-300'} shrink-0"></i>
-                    </div>
-                `;
-            }).join('');
-        }
-
         function renderPinnedBar() {
-            const barEl = document.getElementById('pinned-students-bar');
-            if (pinnedStudentIds.length === 0) {
-                barEl.innerHTML = `<span class="text-xs text-slate-300 italic">Fixe os alunos que estão treinando agora para alternar com 1 toque.</span>`;
+            const bar = document.getElementById('pinned-students-bar');
+            if (!pinnedStudentIds || pinnedStudentIds.length === 0) {
+                bar.innerHTML = `<span class="text-xs text-slate-300 italic">Clique no ícone de alfinete na ficha de um aluno para fixá-lo aqui.</span>`;
                 return;
             }
 
-            barEl.innerHTML = pinnedStudentIds.map(id => {
+            bar.innerHTML = pinnedStudentIds.map(id => {
                 const st = students.find(s => s.id === id);
                 if (!st) return '';
                 const isSelected = st.id === selectedStudentId;
+                const activeClass = isSelected
+                    ? 'bg-personale-magenta text-white ring-2 ring-white/80'
+                    : 'bg-white/10 hover:bg-white/20 text-slate-100';
+
                 return `
-                    <div class="flex items-center rounded-full text-xs font-semibold transition border ${isSelected ? 'bg-personale-magenta text-white border-personale-magenta shadow-xs' : 'bg-white/10 text-white border-white/20 hover:bg-white/20'}">
-                        <button onclick="selectStudent('${st.id}')" class="px-3 py-1 flex items-center gap-1.5">
-                            <span>${st.name.split(' ')[0]}</span>
-                            ${st.time ? `<span class="opacity-80 text-[10px]">(${st.time})</span>` : ''}
+                    <div class="flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold shrink-0 transition ${activeClass}">
+                        <button onclick="selectStudent('${st.id}')" class="flex items-center gap-1.5">
+                            <span>${escapeHtml(st.name)}</span>
+                            ${st.time ? `<span class="opacity-80 text-[11px]">(${escapeHtml(st.time)})</span>` : ''}
                         </button>
-                        <button onclick="unpinStudent('${st.id}')" title="Desafixar" class="pr-2 pl-0.5 py-1 opacity-75 hover:opacity-100">
+                        <button onclick="unpinStudent('${st.id}')" title="Desafixar" class="ml-1 opacity-70 hover:opacity-100">
                             <i data-lucide="x" class="w-3 h-3"></i>
                         </button>
                     </div>
@@ -1146,10 +1270,70 @@
             }).join('');
         }
 
-        function renderSelectedStudent() {
-            const st = students.find(s => s.id === selectedStudentId);
+        function renderSidebarList() {
+            const container = document.getElementById('students-list');
+            const searchQuery = (document.getElementById('search-student').value || '').toLowerCase().trim();
+
+            const filtered = students.filter(st => {
+                const matchesPeriod = periodFilter === 'TODOS' || st.period === periodFilter;
+                const matchesSearch = !searchQuery ||
+                    (st.name || '').toLowerCase().includes(searchQuery) ||
+                    (st.time || '').toLowerCase().includes(searchQuery) ||
+                    (st.goal || '').toLowerCase().includes(searchQuery);
+                return matchesPeriod && matchesSearch;
+            });
+
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="p-6 text-center text-xs text-slate-500">
+                        Nenhum aluno encontrado para o filtro atual.
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = filtered.map(st => {
+                const isSelected = st.id === selectedStudentId;
+                const lastAtt = st.attendance && st.attendance.length > 0
+                    ? st.attendance[st.attendance.length - 1].displayDate
+                    : null;
+                const hasMedicalAlert = st.medical && !st.medical.toLowerCase().includes('nenhuma restrição');
+
+                return `
+                    <button onclick="selectStudent('${st.id}')" class="w-full text-left p-3.5 flex items-center justify-between gap-2 transition ${
+                        isSelected
+                            ? 'bg-personale-purpleLight border-l-4 border-personale-purple'
+                            : 'hover:bg-slate-50 bg-white'
+                    }">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5">
+                                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                    st.period === 'MANHÃ'
+                                        ? 'bg-amber-100 text-amber-800'
+                                        : 'bg-indigo-100 text-indigo-800'
+                                }">${escapeHtml(st.period || 'MANHÃ')}</span>
+                                ${st.time ? `<span class="text-[11px] font-semibold text-slate-500">${escapeHtml(st.time)}</span>` : ''}
+                                ${hasMedicalAlert ? `<span title="Possui restrições/observações clínicas" class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>` : ''}
+                            </div>
+                            <div class="font-bold text-sm text-personale-navy truncate mt-1">${escapeHtml(st.name)}</div>
+                            <div class="text-xs text-slate-500 truncate">
+                                ${escapeHtml(st.frequency || '3x na semana')} • ${(st.workouts || []).length} treino(s)
+                                ${lastAtt ? ` • Últ: ${escapeHtml(lastAtt)}` : ''}
+                            </div>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 text-slate-400 shrink-0"></i>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 5. DETALHES DO ALUNO, TREINOS E PRESENÇA
+        // ==========================================
+        function renderStudentDetail() {
             const emptyState = document.getElementById('empty-state');
             const detailView = document.getElementById('student-detail-view');
+            const st = students.find(s => s.id === selectedStudentId);
 
             if (!st) {
                 emptyState.classList.remove('hidden');
@@ -1160,514 +1344,394 @@
             emptyState.classList.add('hidden');
             detailView.classList.remove('hidden');
 
-            // Cabeçalho do Aluno
-            const periodBadge = document.getElementById('detail-period-badge');
-            periodBadge.textContent = `${st.period}${st.time ? ' • ' + st.time : ''}`;
-            periodBadge.className = `text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${st.period === 'MANHÃ' ? 'bg-personale-purpleLight text-personale-purple' : 'bg-personale-navy/10 text-personale-navy'}`;
-
-            document.getElementById('detail-freq-badge').textContent = `${st.frequency || 'Frequência não definida'}${st.age ? ' • ' + st.age + ' anos' : ''}`;
-            document.getElementById('detail-start-date').textContent = st.startDate ? `Início: ${st.startDate}` : '';
-            document.getElementById('detail-name').textContent = st.name;
-            document.getElementById('detail-goal').textContent = st.goal || 'Não informado';
+            document.getElementById('detail-period-badge').textContent = st.time ? `${st.period} • ${st.time}` : (st.period || 'MANHÃ');
+            document.getElementById('detail-freq-badge').textContent = st.frequency || '3x na semana';
+            document.getElementById('detail-start-date').textContent = `Início: ${st.startDate || '--/--/----'}`;
+            document.getElementById('detail-name').textContent = st.name || 'Aluno';
+            document.getElementById('detail-goal').textContent = st.goal || 'Condicionamento e Hipertrofia';
             document.getElementById('detail-medical').textContent = st.medical || 'Nenhuma restrição relatada.';
 
-            // Botão Pin
             const pinBtn = document.getElementById('pin-student-btn');
-            const isPinned = pinnedStudentIds.includes(st.id);
-            pinBtn.className = `p-1.5 rounded-lg border transition ${isPinned ? 'bg-personale-magenta text-white border-personale-magenta' : 'border-slate-200 hover:bg-personale-purpleLight text-slate-500'}`;
-
-            // Select de Presença Hoje
-            const attSelect = document.getElementById('attendance-workout-select');
-            const workouts = st.workouts || [];
-            attSelect.innerHTML = workouts.length > 0
-                ? workouts.map(w => `<option value="${w.name}">${w.name}</option>`).join('')
-                : `<option value="Treino Geral">Treino Geral</option>`;
-
-            // Última Presença
-            const attendanceList = st.attendance || [];
-            if (attendanceList.length > 0) {
-                const sortedAtt = [...attendanceList].sort((a, b) => b.date.localeCompare(a.date));
-                const last = sortedAtt[0];
-                document.getElementById('last-attendance-label').textContent = `Última presença: ${last.displayDate} (${last.workout})`;
+            if (pinnedStudentIds.includes(st.id)) {
+                pinBtn.className = 'p-1.5 rounded-lg border border-personale-magenta bg-personale-purpleLight text-personale-purple transition';
             } else {
-                document.getElementById('last-attendance-label').textContent = 'Nenhuma presença registrada ainda';
+                pinBtn.className = 'p-1.5 rounded-lg border border-slate-200 hover:bg-personale-purpleLight text-slate-500 transition';
             }
 
-            // Renderiza Abas de Treino (A, B, C...)
+            const attSelect = document.getElementById('attendance-workout-select');
+            const workouts = st.workouts && st.workouts.length > 0 ? st.workouts : [{ name: 'Treino A' }];
+            attSelect.innerHTML = workouts.map(w => `<option value="${escapeHtml(w.name)}">${escapeHtml(w.name)}</option>`).join('');
+
+            const lastAttLabel = document.getElementById('last-attendance-label');
+            if (st.attendance && st.attendance.length > 0) {
+                const last = st.attendance[st.attendance.length - 1];
+                lastAttLabel.textContent = `Última presença: ${last.displayDate} (${last.workout})`;
+            } else {
+                lastAttLabel.textContent = 'Nenhuma presença registrada ainda';
+            }
+
+            if (activeWorkoutIndex >= workouts.length) {
+                activeWorkoutIndex = 0;
+            }
+
             renderWorkoutTabs(st);
             renderActiveWorkoutExercises(st);
-            renderEvolutionSection(st);
+            renderEvolutionTab(st);
         }
 
         function renderWorkoutTabs(st) {
             const container = document.getElementById('workout-tabs-list');
             const workouts = st.workouts || [];
-
-            if (activeWorkoutIndex >= workouts.length) {
-                activeWorkoutIndex = Math.max(0, workouts.length - 1);
-            }
-
             container.innerHTML = workouts.map((w, idx) => {
-                const isActive = idx === activeWorkoutIndex;
+                const active = idx === activeWorkoutIndex;
                 return `
-                    <button onclick="selectWorkoutTab(${idx})" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${isActive ? 'bg-personale-navy text-white shadow-xs' : 'bg-white text-personale-navy border border-personale-lilac hover:bg-personale-purpleLight'}">
-                        ${w.name}
+                    <button onclick="selectWorkoutTab(${idx})" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-semibold transition ${
+                        active
+                            ? 'bg-personale-purple text-white shadow-xs'
+                            : 'bg-white text-personale-navy border border-personale-lilac hover:bg-personale-purpleLight'
+                    }">
+                        ${escapeHtml(w.name || `Treino ${idx + 1}`)}
                     </button>
                 `;
             }).join('');
         }
 
         function renderActiveWorkoutExercises(st) {
-            const workouts = st.workouts || [];
-            const container = document.getElementById('active-workout-container');
+            const workout = (st.workouts || [])[activeWorkoutIndex];
+            const listEl = document.getElementById('exercises-list');
 
-            if (workouts.length === 0) {
-                container.innerHTML = `
-                    <div class="p-8 text-center">
-                        <p class="text-sm text-slate-500 mb-3">Este aluno ainda não possui divisões de treino cadastradas.</p>
-                        <button onclick="addNewWorkoutDivision()" class="bg-personale-purple text-white text-sm font-semibold px-4 py-2 rounded-lg">Criar Treino A</button>
+            if (!workout) {
+                listEl.innerHTML = `<div class="p-6 text-center text-sm text-slate-500">Nenhuma divisão de treino cadastrada.</div>`;
+                return;
+            }
+
+            document.getElementById('workout-focus-input').value = workout.focus || '';
+            document.getElementById('workout-date-input').value = workout.updatedAt || '';
+
+            const exercises = workout.exercises || [];
+            if (exercises.length === 0) {
+                listEl.innerHTML = `
+                    <div class="p-6 text-center text-sm text-slate-500">
+                        Nenhum exercício nesta divisão. Clique em "Adicionar Exercício" abaixo.
                     </div>
                 `;
                 return;
             }
 
-            const workout = workouts[activeWorkoutIndex];
-            document.getElementById('workout-focus-input').value = workout.focus || '';
-            document.getElementById('workout-date-input').value = workout.updatedAt || getTodayFormatted();
-
-            const listEl = document.getElementById('exercises-list');
-            const exercises = workout.exercises || [];
-
-            if (exercises.length === 0) {
-                listEl.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">Nenhum exercício nesta divisão. Clique em "Adicionar Exercício" abaixo.</div>`;
-                return;
-            }
-
             listEl.innerHTML = exercises.map((ex, exIdx) => {
-                const historyLogs = (ex.history || []).slice(0, 2); // Sempre até as últimas 2 mudanças
+                const recentLogs = (ex.history || []).slice(0, 2);
                 return `
-                    <div class="p-3.5 sm:p-4 hover:bg-personale-purpleLight/20 transition group">
-                        <div class="grid grid-cols-12 gap-2 sm:gap-2.5 items-start">
-                            <!-- Nome do Exercício -->
-                            <div class="col-span-12 sm:col-span-4">
-                                <label class="text-[10px] font-bold uppercase text-slate-400 block">Exercício</label>
-                                <div class="flex items-center gap-2">
-                                    <span class="text-xs font-bold text-personale-purple w-5">${exIdx + 1}.</span>
-                                    <input type="text" value="${escapeHtml(ex.name)}" 
-                                        onchange="autoSaveExerciseField(${exIdx}, 'name', this.value)"
-                                        placeholder="Nome do exercício"
-                                        class="w-full font-semibold text-sm text-personale-navy bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
-                                </div>
+                    <div class="p-4 sm:px-5 space-y-3 hover:bg-personale-purpleLight/20 transition">
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="flex-1">
+                                <input type="text" value="${escapeHtml(ex.name)}" onchange="updateExerciseField(${exIdx}, 'name', this.value)" class="font-bold text-personale-navy text-sm sm:text-base bg-transparent border-b border-transparent hover:border-slate-300 focus:border-personale-magenta focus:outline-none w-full" placeholder="Nome do exercício">
                             </div>
+                            <button onclick="removeExercise(${exIdx})" title="Remover exercício" class="text-slate-400 hover:text-rose-600 p-1 rounded transition">
+                                <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            </button>
+                        </div>
 
-                            <!-- Séries -->
-                            <div class="col-span-3 sm:col-span-1">
-                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Séries</label>
-                                <input type="text" value="${escapeHtml(ex.sets)}" 
-                                    onchange="autoSaveExerciseField(${exIdx}, 'sets', this.value)"
-                                    placeholder="3"
-                                    class="w-full text-sm text-center font-medium text-slate-800 bg-white border border-slate-200 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                            <div>
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block">Séries</label>
+                                <input type="text" value="${escapeHtml(ex.sets)}" onchange="updateExerciseField(${exIdx}, 'sets', this.value)" class="w-full mt-0.5 px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
                             </div>
-
-                            <!-- Repetições -->
-                            <div class="col-span-3 sm:col-span-2">
-                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Repetições</label>
-                                <input type="text" value="${escapeHtml(ex.reps)}" 
-                                    onchange="autoSaveExerciseField(${exIdx}, 'reps', this.value)"
-                                    placeholder="10-12"
-                                    class="w-full text-sm text-center font-medium text-slate-800 bg-white border border-slate-200 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <div>
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block">Repetições / Tempo</label>
+                                <input type="text" value="${escapeHtml(ex.reps)}" onchange="updateExerciseField(${exIdx}, 'reps', this.value)" class="w-full mt-0.5 px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
                             </div>
-
-                            <!-- Intervalo (Descanso) -->
-                            <div class="col-span-3 sm:col-span-2">
-                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Intervalo</label>
-                                <input type="text" value="${escapeHtml(ex.rest || '')}" 
-                                    onchange="autoSaveExerciseField(${exIdx}, 'rest', this.value)"
-                                    placeholder="45 seg"
-                                    class="w-full text-sm text-center font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <div>
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block">Descanso</label>
+                                <input type="text" value="${escapeHtml(ex.rest)}" onchange="updateExerciseField(${exIdx}, 'rest', this.value)" class="w-full mt-0.5 px-2.5 py-1.5 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
                             </div>
-
-                            <!-- Carga / Peso (Destaque para edição rápida na paleta Personale) -->
-                            <div class="col-span-3 sm:col-span-2">
-                                <label class="text-[10px] font-bold uppercase text-personale-purple block text-center">Carga</label>
-                                <input type="text" value="${escapeHtml(ex.load)}" 
-                                    onchange="autoSaveExerciseField(${exIdx}, 'load', this.value)"
-                                    placeholder="20 kg"
-                                    class="w-full text-sm text-center font-bold text-personale-purpleDark bg-personale-purpleLight border border-personale-magenta/40 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
-                            </div>
-
-                            <!-- Ações (Mover / Excluir) -->
-                            <div class="col-span-12 sm:col-span-1 flex items-center justify-end gap-0.5 pt-1 sm:pt-4">
-                                <button onclick="moveExercise(${exIdx}, -1)" ${exIdx === 0 ? 'disabled' : ''} title="Subir" class="p-1 text-slate-400 hover:text-personale-navy disabled:opacity-30 rounded-lg hover:bg-personale-purpleLight">
-                                    <i data-lucide="arrow-up" class="w-4 h-4"></i>
-                                </button>
-                                <button onclick="moveExercise(${exIdx}, 1)" ${exIdx === exercises.length - 1 ? 'disabled' : ''} title="Descer" class="p-1 text-slate-400 hover:text-personale-navy disabled:opacity-30 rounded-lg hover:bg-personale-purpleLight">
-                                    <i data-lucide="arrow-down" class="w-4 h-4"></i>
-                                </button>
-                                <button onclick="deleteExercise(${exIdx})" title="Remover exercício" class="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50">
-                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
-                                </button>
-                            </div>
-
-                            <!-- Observações Técnicas -->
-                            <div class="col-span-12 sm:pl-7">
-                                <input type="text" value="${escapeHtml(ex.notes || '')}" 
-                                    onchange="autoSaveExerciseField(${exIdx}, 'notes', this.value)"
-                                    placeholder="Observações de execução (ex: Drop-set, cadência, descanso, adaptação...)"
-                                    class="w-full text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 focus:bg-white focus:ring-1 focus:ring-personale-magenta focus:outline-none">
-                            </div>
-
-                            <!-- Histórico das Últimas 2 Alterações -->
-                            <div class="col-span-12 sm:pl-7 flex flex-wrap items-center gap-2">
-                                <span class="text-[11px] font-semibold text-personale-purple/70 flex items-center gap-1">
-                                    <i data-lucide="history" class="w-3 h-3"></i> Últimas alterações:
-                                </span>
-                                ${historyLogs.length > 0 ? historyLogs.map(h => `
-                                    <span class="text-[11px] bg-personale-purpleLight/70 text-personale-navy px-2 py-0.5 rounded-md border border-personale-lilac">
-                                        <strong class="text-personale-purple">${h.date}:</strong> ${escapeHtml(h.text)}
-                                    </span>
-                                `).join('') : `<span class="text-[11px] text-slate-400 italic">Nenhuma alteração registrada após criação</span>`}
+                            <div>
+                                <label class="text-[10px] font-bold uppercase text-personale-purple block">Carga / Peso</label>
+                                <input type="text" value="${escapeHtml(ex.load)}" onchange="updateExerciseField(${exIdx}, 'load', this.value)" class="w-full mt-0.5 px-2.5 py-1.5 text-xs sm:text-sm font-semibold text-personale-navy bg-personale-purpleLight/40 border border-personale-lilac rounded-lg focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
                             </div>
                         </div>
+
+                        <div>
+                            <input type="text" value="${escapeHtml(ex.notes)}" onchange="updateExerciseField(${exIdx}, 'notes', this.value)" class="w-full px-2.5 py-1.5 text-xs text-slate-600 bg-transparent border-b border-dashed border-slate-200 focus:border-personale-magenta focus:outline-none" placeholder="Observações de execução, cadência ou método...">
+                        </div>
+
+                        ${recentLogs.length > 0 ? `
+                            <div class="flex flex-wrap items-center gap-2 pt-0.5">
+                                <span class="text-[11px] font-semibold text-slate-400">Histórico recente:</span>
+                                ${recentLogs.map(log => `
+                                    <span class="text-[11px] bg-personale-purpleLight text-personale-purple px-2 py-0.5 rounded-md">
+                                        ${escapeHtml(log.date)}: ${escapeHtml(log.text)}
+                                    </span>
+                                `).join('')}
+                            </div>
+                        ` : ''}
                     </div>
                 `;
             }).join('');
         }
 
-        // ==========================================
-        // 5. SALVAMENTO AUTOMÁTICO E HISTÓRICO (2 ÚLTIMAS)
-        // ==========================================
-        window.autoSaveExerciseField = async function(exIdx, field, newValue) {
-            const st = students.find(s => s.id === selectedStudentId);
-            if (!st) return;
-
-            const workout = st.workouts[activeWorkoutIndex];
-            const ex = workout.exercises[exIdx];
-            const oldValue = (ex[field] || '').trim();
-            const cleanNew = newValue.trim();
-
-            if (oldValue === cleanNew) return; // Sem mudança real
-
-            // Mapeia rótulo amigável do campo alterado
-            const fieldLabels = {
-                name: 'Exercício',
-                sets: 'Séries',
-                reps: 'Reps',
-                rest: 'Intervalo',
-                load: 'Carga',
-                notes: 'Obs'
-            };
-
-            const today = getTodayFormatted();
-            const changeSummary = `${fieldLabels[field]}: ${oldValue || 'vazio'} → ${cleanNew || 'vazio'}`;
-
-            // Atualiza valor
-            ex[field] = cleanNew;
-
-            // Mantém estritamente até as últimas 2 mudanças com data
-            if (!Array.isArray(ex.history)) ex.history = [];
-            ex.history.unshift({
-                date: today,
-                text: changeSummary
-            });
-            ex.history = ex.history.slice(0, 2);
-
-            // Se alterou a CARGA, alimenta também o banco numérico para o gráfico de evolução
-            if (field === 'load') {
-                const numericWeight = parseFloat(cleanNew.replace(',', '.').replace(/[^0-9.]/g, ''));
-                if (!isNaN(numericWeight)) {
-                    if (!Array.isArray(ex.loadHistory)) ex.loadHistory = [];
-                    ex.loadHistory.push({
-                        date: today,
-                        weight: numericWeight
-                    });
-                }
-            }
-
-            await saveStudentToCloud(st);
-            showToast(`Salvo: ${changeSummary}`, 'success');
-        };
-
         window.updateWorkoutMeta = async function(field, value) {
             const st = students.find(s => s.id === selectedStudentId);
-            if (!st) return;
-            st.workouts[activeWorkoutIndex][field] = value.trim();
+            if (!st || !st.workouts[activeWorkoutIndex]) return;
+            st.workouts[activeWorkoutIndex][field] = value;
             await saveStudentToCloud(st);
-            showToast('Informação do treino atualizada!', 'success');
-        };
-
-        window.addExerciseToCurrentWorkout = async function() {
-            const st = students.find(s => s.id === selectedStudentId);
-            if (!st) return;
-
-            const workout = st.workouts[activeWorkoutIndex];
-            if (!Array.isArray(workout.exercises)) workout.exercises = [];
-
-            workout.exercises.push({
-                id: 'ex_' + Date.now(),
-                name: 'Novo Exercício',
-                sets: '3',
-                reps: '12',
-                rest: '45 seg',
-                load: '10 kg',
-                notes: '',
-                history: [],
-                loadHistory: []
-            });
-
-            await saveStudentToCloud(st);
-            showToast('Novo exercício adicionado!', 'success');
-        };
-
-        window.deleteExercise = async function(exIdx) {
-            const st = students.find(s => s.id === selectedStudentId);
-            if (!st) return;
-            st.workouts[activeWorkoutIndex].exercises.splice(exIdx, 1);
-            await saveStudentToCloud(st);
-            showToast('Exercício removido.', 'info');
-        };
-
-        window.moveExercise = async function(exIdx, direction) {
-            const st = students.find(s => s.id === selectedStudentId);
-            if (!st) return;
-            const list = st.workouts[activeWorkoutIndex].exercises;
-            const targetIdx = exIdx + direction;
-            if (targetIdx < 0 || targetIdx >= list.length) return;
-
-            const temp = list[exIdx];
-            list[exIdx] = list[targetIdx];
-            list[targetIdx] = temp;
-
-            await saveStudentToCloud(st);
+            showToast('Divisão atualizada.');
         };
 
         window.addNewWorkoutDivision = async function() {
             const st = students.find(s => s.id === selectedStudentId);
             if (!st) return;
-            if (!Array.isArray(st.workouts)) st.workouts = [];
-
-            const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
-            const nextLetter = letters[st.workouts.length] || (st.workouts.length + 1);
-
-            st.workouts.push({
+            const nextLetter = String.fromCharCode(65 + (st.workouts ? st.workouts.length : 0));
+            const newWorkout = {
                 name: `Treino ${nextLetter}`,
-                focus: 'Definir agrupamento muscular',
+                focus: 'Nova Divisão',
                 updatedAt: getTodayFormatted(),
-                exercises: [
-                    {
-                        id: 'ex_' + Date.now(),
-                        name: 'Exercício 1',
-                        sets: '3',
-                        reps: '12',
-                        rest: '45 seg',
-                        load: '0 kg',
-                        notes: '',
-                        history: [],
-                        loadHistory: []
-                    }
-                ]
-            });
-
+                exercises: []
+            };
+            st.workouts = st.workouts || [];
+            st.workouts.push(newWorkout);
             activeWorkoutIndex = st.workouts.length - 1;
             await saveStudentToCloud(st);
-            showToast(`Treino ${nextLetter} criado!`, 'success');
+            showToast(`${newWorkout.name} criado!`);
         };
 
         window.deleteCurrentWorkoutDivision = async function() {
             const st = students.find(s => s.id === selectedStudentId);
-            if (!st || !st.workouts || st.workouts.length === 0) return;
-
-            const removedName = st.workouts[activeWorkoutIndex].name;
+            if (!st || !st.workouts || st.workouts.length <= 1) {
+                showToast('O aluno precisa manter ao menos uma divisão de treino.', 'error');
+                return;
+            }
             st.workouts.splice(activeWorkoutIndex, 1);
-            activeWorkoutIndex = Math.max(0, activeWorkoutIndex - 1);
-
+            activeWorkoutIndex = 0;
             await saveStudentToCloud(st);
-            showToast(`${removedName} excluído.`, 'info');
+            showToast('Divisão removida.');
         };
 
-        // ==========================================
-        // 6. FREQUÊNCIA (PRESENÇA) E EVOLUÇÃO
-        // ==========================================
+        window.addExerciseToCurrentWorkout = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.workouts[activeWorkoutIndex]) return;
+            st.workouts[activeWorkoutIndex].exercises.push({
+                id: 'ex_' + Date.now(),
+                name: 'Novo Exercício',
+                sets: '3',
+                reps: '12',
+                rest: '45 seg',
+                load: '',
+                notes: '',
+                history: [],
+                loadHistory: []
+            });
+            await saveStudentToCloud(st);
+            showToast('Exercício adicionado.');
+        };
+
+        window.updateExerciseField = async function(exIdx, field, newValue) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.workouts[activeWorkoutIndex]) return;
+            const ex = st.workouts[activeWorkoutIndex].exercises[exIdx];
+            if (!ex) return;
+
+            const oldValue = ex[field] || '';
+            if (oldValue === newValue) return;
+
+            ex[field] = newValue;
+
+            if (field === 'load') {
+                const today = getTodayFormatted();
+                ex.history = ex.history || [];
+                ex.history.unshift({
+                    date: today,
+                    text: `Carga: ${oldValue || '—'} → ${newValue || '—'}`
+                });
+
+                const numericWeight = parseFloat(String(newValue).replace(',', '.').match(/[\d.]+/)?.[0] || '');
+                if (!isNaN(numericWeight)) {
+                    ex.loadHistory = ex.loadHistory || [];
+                    ex.loadHistory.push({ date: today, weight: numericWeight });
+                }
+            }
+
+            await saveStudentToCloud(st);
+            showToast('Alteração salva!');
+        };
+
+        window.removeExercise = async function(exIdx) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.workouts[activeWorkoutIndex]) return;
+            st.workouts[activeWorkoutIndex].exercises.splice(exIdx, 1);
+            await saveStudentToCloud(st);
+            showToast('Exercício removido.');
+        };
+
         window.registerAttendanceToday = async function() {
             const st = students.find(s => s.id === selectedStudentId);
             if (!st) return;
+            const workoutName = document.getElementById('attendance-workout-select').value || 'Treino A';
+            const isoDate = getTodayISO();
+            const displayDate = getTodayFormatted();
 
-            const workoutName = document.getElementById('attendance-workout-select').value;
-            const todayISO = getTodayISO();
-            const todayFormatted = getTodayFormatted();
-
-            if (!Array.isArray(st.attendance)) st.attendance = [];
-
-            // Evita duplicar exatamente o mesmo dia e treino
-            const exists = st.attendance.find(a => a.date === todayISO && a.workout === workoutName);
-            if (exists) {
-                showToast(`Presença no ${workoutName} já registrada hoje!`, 'info');
-                return;
-            }
-
+            st.attendance = st.attendance || [];
             st.attendance.push({
-                date: todayISO,
-                displayDate: todayFormatted,
+                date: isoDate,
+                displayDate,
                 workout: workoutName
             });
 
             await saveStudentToCloud(st);
-            showToast(`Presença confirmada: ${st.name} (${workoutName})!`, 'success');
+            showToast(`Presença registrada (${workoutName} • ${displayDate})!`);
         };
 
         window.addManualAttendance = async function() {
             const st = students.find(s => s.id === selectedStudentId);
             const dateInput = document.getElementById('manual-attendance-date').value;
             if (!st || !dateInput) {
-                showToast('Selecione uma data válida.', 'error');
+                showToast('Selecione uma data para lançar presença.', 'error');
                 return;
             }
-
             const [y, m, d] = dateInput.split('-');
             const displayDate = `${d}/${m}/${y}`;
-            const workoutName = document.getElementById('attendance-workout-select').value || 'Treino';
+            const workoutName = document.getElementById('attendance-workout-select').value || 'Treino A';
 
-            if (!Array.isArray(st.attendance)) st.attendance = [];
+            st.attendance = st.attendance || [];
             st.attendance.push({
                 date: dateInput,
-                displayDate: displayDate,
+                displayDate,
                 workout: workoutName
             });
 
             await saveStudentToCloud(st);
-            showToast(`Presença lançada para ${displayDate}.`, 'success');
+            showToast(`Presença lançada em ${displayDate}!`);
         };
 
-        window.removeAttendance = async function(index) {
-            const st = students.find(s => s.id === selectedStudentId);
-            if (!st || !st.attendance) return;
-            st.attendance.splice(index, 1);
-            await saveStudentToCloud(st);
-            showToast('Registro de presença removido.', 'info');
-        };
-
-        function renderEvolutionSection(st) {
+        // ==========================================
+        // 6. EVOLUÇÃO, GRÁFICOS E FREQUÊNCIA
+        // ==========================================
+        function renderEvolutionTab(st) {
             const attendance = st.attendance || [];
             document.getElementById('kpi-total-sessions').textContent = attendance.length;
 
-            // Presenças últimos 30 dias
             const thirtyDaysAgo = new Date();
             thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-            const recentCount = attendance.filter(a => new Date(a.date) >= thirtyDaysAgo).length;
-            document.getElementById('kpi-month-sessions').textContent = recentCount;
+            const monthCount = attendance.filter(item => {
+                if (!item.date) return false;
+                const dt = new Date(item.date + 'T12:00:00');
+                return !isNaN(dt.getTime()) && dt >= thirtyDaysAgo;
+            }).length;
 
-            const freqNum = parseInt(st.frequency) || 3;
-            document.getElementById('kpi-target-sessions').textContent = `meta: ~${freqNum * 4}/mês`;
+            document.getElementById('kpi-month-sessions').textContent = monthCount;
+            const freqNum = parseInt((st.frequency || '3').match(/\d+/)?.[0] || '3');
+            document.getElementById('kpi-target-sessions').textContent = `meta: ${freqNum * 4}/mês`;
 
-            // Contar total de progressões de carga
-            let totalLoadUpdates = 0;
-            const exercisesWithLoad = [];
+            let loadUpdatesCount = 0;
+            const allExercisesWithHistory = [];
+
             (st.workouts || []).forEach(w => {
                 (w.exercises || []).forEach(ex => {
+                    loadUpdatesCount += (ex.history || []).length;
                     if (ex.loadHistory && ex.loadHistory.length > 0) {
-                        totalLoadUpdates += ex.loadHistory.length;
-                        exercisesWithLoad.push({
-                            label: `${w.name} - ${ex.name}`,
-                            data: ex.loadHistory
+                        allExercisesWithHistory.push({
+                            label: `${ex.name} (${w.name})`,
+                            points: ex.loadHistory
                         });
                     }
                 });
             });
-            document.getElementById('kpi-load-updates').textContent = totalLoadUpdates;
 
-            // Lista de Presenças
-            const attContainer = document.getElementById('attendance-history-list');
-            if (attendance.length === 0) {
-                attContainer.innerHTML = `<span class="text-xs text-slate-400 italic">Nenhum treino concluído registrado ainda.</span>`;
+            document.getElementById('kpi-load-updates').textContent = loadUpdatesCount;
+
+            const selectEl = document.getElementById('chart-exercise-select');
+            const prevSelectedVal = selectEl.value;
+
+            if (allExercisesWithHistory.length === 0) {
+                selectEl.innerHTML = `<option value="">Sem histórico numérico de carga ainda</option>`;
             } else {
-                const sorted = attendance.map((item, originalIdx) => ({ ...item, originalIdx }))
-                    .sort((a, b) => b.date.localeCompare(a.date));
+                selectEl.innerHTML = allExercisesWithHistory.map((item, i) =>
+                    `<option value="${i}">${escapeHtml(item.label)}</option>`
+                ).join('');
+                if (prevSelectedVal && allExercisesWithHistory[prevSelectedVal]) {
+                    selectEl.value = prevSelectedVal;
+                }
+            }
 
-                attContainer.innerHTML = sorted.map(item => `
-                    <div class="inline-flex items-center gap-2 bg-personale-purpleLight border border-personale-lilac text-personale-navy px-3 py-1.5 rounded-lg text-xs font-medium">
-                        <i data-lucide="calendar-check" class="w-3.5 h-3.5 text-personale-magenta"></i>
-                        <span><strong>${item.displayDate}</strong> • ${item.workout}</span>
-                        <button onclick="removeAttendance(${item.originalIdx})" title="Remover registro" class="text-personale-purple hover:text-rose-600 ml-1">
-                            <i data-lucide="x" class="w-3 h-3"></i>
-                        </button>
-                    </div>
+            const historyContainer = document.getElementById('attendance-history-list');
+            if (attendance.length === 0) {
+                historyContainer.innerHTML = `<span class="text-xs text-slate-400">Nenhuma presença registrada até o momento.</span>`;
+            } else {
+                historyContainer.innerHTML = [...attendance].reverse().map(att => `
+                    <span class="text-xs font-medium bg-personale-purpleLight text-personale-navy border border-personale-lilac px-3 py-1.5 rounded-lg">
+                        ${escapeHtml(att.displayDate)} • <strong>${escapeHtml(att.workout)}</strong>
+                    </span>
                 `).join('');
             }
 
-            // Popular Select do Gráfico
-            const selectEl = document.getElementById('chart-exercise-select');
-            const prevSelected = selectEl.value;
-            selectEl.innerHTML = exercisesWithLoad.length > 0
-                ? exercisesWithLoad.map((item, idx) => `<option value="${idx}">${item.label}</option>`).join('')
-                : `<option value="">Sem dados numéricos de carga ainda</option>`;
-
-            if (prevSelected && exercisesWithLoad[prevSelected]) {
-                selectEl.value = prevSelected;
+            if (!document.getElementById('tab-content-evolution').classList.contains('hidden')) {
+                renderLoadChart();
             }
-
-            window._currentExercisesChartData = exercisesWithLoad;
-            renderLoadChart();
         }
 
         window.renderLoadChart = function() {
-            const ctx = document.getElementById('loadEvolutionChart');
-            if (!ctx) return;
+            const st = students.find(s => s.id === selectedStudentId);
+            const canvas = document.getElementById('loadEvolutionChart');
+            if (!st || !canvas) return;
+
+            const allExercisesWithHistory = [];
+            (st.workouts || []).forEach(w => {
+                (w.exercises || []).forEach(ex => {
+                    if (ex.loadHistory && ex.loadHistory.length > 0) {
+                        allExercisesWithHistory.push({
+                            label: `${ex.name} (${w.name})`,
+                            points: ex.loadHistory
+                        });
+                    }
+                });
+            });
+
+            const selectIdx = parseInt(document.getElementById('chart-exercise-select').value || '0');
+            const chosen = allExercisesWithHistory[selectIdx] || { label: 'Sem dados', points: [] };
+
+            const labels = chosen.points.map(p => p.date);
+            const weights = chosen.points.map(p => p.weight);
 
             if (loadChartInstance) {
                 loadChartInstance.destroy();
             }
 
-            const dataList = window._currentExercisesChartData || [];
-            const selectedIdx = document.getElementById('chart-exercise-select').value;
-            const selectedExercise = dataList[selectedIdx];
-
-            const labels = selectedExercise ? selectedExercise.data.map(d => d.date) : ['Sem dados'];
-            const values = selectedExercise ? selectedExercise.data.map(d => d.weight) : [0];
-
-            loadChartInstance = new Chart(ctx, {
+            loadChartInstance = new Chart(canvas.getContext('2d'), {
                 type: 'line',
                 data: {
-                    labels: labels,
+                    labels,
                     datasets: [{
-                        label: selectedExercise ? `Carga (kg) - ${selectedExercise.label}` : 'Carga (kg)',
-                        data: values,
+                        label: `${chosen.label} (kg)`,
+                        data: weights,
                         borderColor: '#6B2168',
                         backgroundColor: 'rgba(181, 56, 148, 0.14)',
-                        borderWidth: 3,
+                        borderWidth: 2.5,
                         pointBackgroundColor: '#B53894',
-                        pointBorderColor: '#6B2168',
-                        pointRadius: 5,
-                        tension: 0.25,
-                        fill: true
+                        pointRadius: 4,
+                        fill: true,
+                        tension: 0.25
                     }]
                 },
                 options: {
                     responsive: true,
                     maintainAspectRatio: false,
                     plugins: {
-                        legend: { display: false }
+                        legend: { display: true }
                     },
                     scales: {
-                        y: {
-                            beginAtZero: false,
-                            grid: { color: '#f5eff5' }
-                        },
-                        x: {
-                            grid: { display: false }
-                        }
+                        y: { beginAtZero: false }
                     }
                 }
             });
         };
 
         // ==========================================
-        // 7. CADASTRO E EDIÇÃO DE ALUNOS (MODAL)
+        // 7. CADASTRO E EDIÇÃO DE ALUNO (MODAL)
         // ==========================================
         window.openNewStudentModal = function() {
             document.getElementById('modal-title').textContent = 'Cadastrar Novo Aluno';
             document.getElementById('form-student-id').value = '';
             document.getElementById('form-name').value = '';
-            document.getElementById('form-period').value = 'MANHÃ';
+            document.getElementById('form-period').value = periodFilter === 'TARDE/NOITE' ? 'TARDE/NOITE' : 'MANHÃ';
             document.getElementById('form-time').value = '';
             document.getElementById('form-age').value = '';
             document.getElementById('form-frequency').value = '3x na semana';
@@ -1685,7 +1749,7 @@
             const st = students.find(s => s.id === selectedStudentId);
             if (!st) return;
 
-            document.getElementById('modal-title').textContent = 'Editar Dados e Anamnese';
+            document.getElementById('modal-title').textContent = 'Editar Ficha / Anamnese';
             document.getElementById('form-student-id').value = st.id;
             document.getElementById('form-name').value = st.name || '';
             document.getElementById('form-period').value = st.period || 'MANHÃ';
@@ -1708,19 +1772,20 @@
             modal.classList.remove('flex');
         };
 
-        window.handleSaveStudent = async function(e) {
-            e.preventDefault();
+        window.handleSaveStudent = async function(event) {
+            event.preventDefault();
             const existingId = document.getElementById('form-student-id').value;
             const name = document.getElementById('form-name').value.trim();
+            if (!name) return;
+
             const period = document.getElementById('form-period').value;
             const time = document.getElementById('form-time').value.trim();
-            const age = document.getElementById('form-age').value;
+            const ageVal = document.getElementById('form-age').value;
+            const age = ageVal ? parseInt(ageVal) : null;
             const frequency = document.getElementById('form-frequency').value;
-            const startDate = document.getElementById('form-start-date').value.trim();
-            const goal = document.getElementById('form-goal').value.trim();
-            const medical = document.getElementById('form-medical').value.trim();
-
-            if (!name) return;
+            const startDate = document.getElementById('form-start-date').value.trim() || getTodayFormatted();
+            const goal = document.getElementById('form-goal').value.trim() || 'Condicionamento e Hipertrofia';
+            const medical = document.getElementById('form-medical').value.trim() || 'Nenhuma restrição relatada.';
 
             if (existingId) {
                 const st = students.find(s => s.id === existingId);
@@ -1728,57 +1793,45 @@
                     st.name = name;
                     st.period = period;
                     st.time = time;
-                    st.age = age ? parseInt(age) : null;
+                    st.age = age;
                     st.frequency = frequency;
                     st.startDate = startDate;
                     st.goal = goal;
                     st.medical = medical;
                     await saveStudentToCloud(st);
-                    showToast('Dados do aluno atualizados!', 'success');
+                    selectedStudentId = st.id;
                 }
             } else {
-                const newId = 'aluno_' + Date.now();
-                const maxOrder = students.reduce((max, s) => Math.max(max, s.order || 0), 0);
+                const nextOrder = students.reduce((max, s) => Math.max(max, s.order || 0), 0) + 1;
                 const newStudent = {
-                    id: newId,
-                    order: maxOrder + 1,
+                    id: 'aluno_' + Date.now(),
+                    order: nextOrder,
                     name,
                     period,
                     time,
-                    age: age ? parseInt(age) : null,
+                    age,
                     frequency,
-                    startDate: startDate || getTodayFormatted(),
+                    startDate,
                     goal,
                     medical,
                     attendance: [],
                     workouts: [
                         {
                             name: 'Treino A',
-                            focus: 'Geral / Adaptação',
-                            updatedAt: getTodayFormatted(),
-                            exercises: [
-                                {
-                                    id: 'ex_' + Date.now(),
-                                    name: 'Exercício 1',
-                                    sets: '3',
-                                    reps: '12',
-                                    rest: '45 seg',
-                                    load: '10 kg',
-                                    notes: '',
-                                    history: [],
-                                    loadHistory: []
-                                }
-                            ]
+                            focus: 'Adaptação / Geral',
+                            updatedAt: startDate,
+                            exercises: []
                         }
                     ]
                 };
-                selectedStudentId = newId;
-                activeWorkoutIndex = 0;
                 await saveStudentToCloud(newStudent);
-                showToast(`Aluno ${name} cadastrado com sucesso!`, 'success');
+                selectedStudentId = newStudent.id;
+                activeWorkoutIndex = 0;
             }
 
             closeStudentModal();
+            renderAll();
+            showToast('Ficha do aluno salva!');
         };
 
         window.deleteCurrentStudent = async function() {
@@ -1788,8 +1841,16 @@
             students = students.filter(s => s.id !== existingId);
             pinnedStudentIds = pinnedStudentIds.filter(id => id !== existingId);
             selectedStudentId = students.length > 0 ? students[0].id : null;
+            saveLocalStudents(students);
 
-            if (isCloudConnected && currentUser && db) {
+            if (isCloudConnected && cloudProvider === 'supabase') {
+                try {
+                    const tableName = (supabaseConfig && supabaseConfig.table) || 'personale_students';
+                    await supabaseRequest(`${tableName}?id=eq.${encodeURIComponent(existingId)}`, 'DELETE');
+                } catch (e) {
+                    console.error("Erro ao excluir no Supabase:", e);
+                }
+            } else if (isCloudConnected && currentUser && db) {
                 try {
                     const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', existingId);
                     await deleteDoc(docRef);
@@ -2036,7 +2097,12 @@
             try {
                 if (mode === 'REPLACE_EXAMPLES') {
                     // Remove registros anteriores na nuvem e localmente
-                    if (isCloudConnected && currentUser && db) {
+                    if (isCloudConnected && cloudProvider === 'supabase') {
+                        const tableName = (supabaseConfig && supabaseConfig.table) || 'personale_students';
+                        for (const oldSt of students) {
+                            await supabaseRequest(`${tableName}?id=eq.${encodeURIComponent(oldSt.id)}`, 'DELETE');
+                        }
+                    } else if (isCloudConnected && currentUser && db) {
                         for (const oldSt of students) {
                             const oldRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', oldSt.id);
                             await deleteDoc(oldRef);
