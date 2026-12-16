@@ -1,0 +1,2189 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personale Premium Fitness - Gestão de Fichas & Evolução</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        personale: {
+                            navy: '#0F1A3B',
+                            navyDark: '#091026',
+                            purple: '#6B2168',
+                            purpleDark: '#4D154B',
+                            purpleLight: '#F8EFF7',
+                            magenta: '#B53894',
+                            magentaLight: '#D178B9',
+                            lilac: '#F3E5F1'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js para gráficos de evolução -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- SheetJS (XLSX) para importação direta das planilhas Excel -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #faf8fa;
+        }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f5eff5;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #d1b8cf;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #9c6b99;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="text-slate-800 h-screen flex flex-col overflow-hidden">
+
+    <!-- Top Header & Status Bar (Tema Personale Premium Fitness) -->
+    <header class="bg-white border-b border-personale-lilac px-4 py-2.5 flex items-center justify-between shadow-xs z-20 shrink-0">
+        <div class="flex items-center gap-3">
+            <button id="mobile-menu-btn" class="lg:hidden p-2 rounded-lg bg-personale-purpleLight hover:bg-personale-lilac text-personale-purple transition">
+                <i data-lucide="users" class="w-5 h-5"></i>
+            </button>
+            
+            <!-- Logotipo Horizontal Personale Premium Fitness (SVG Fiel à Identidade Visual) -->
+            <div class="flex items-center select-none">
+                <svg class="h-10 sm:h-11 w-auto" viewBox="0 0 430 125" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Personale Premium Fitness">
+                    <defs>
+                        <linearGradient id="personale-grad-light" x1="15" y1="8" x2="72" y2="115" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#D88AC3"/>
+                            <stop offset="50%" stop-color="#B94199"/>
+                            <stop offset="100%" stop-color="#9A247E"/>
+                        </linearGradient>
+                        <linearGradient id="personale-grad-dark" x1="40" y1="15" x2="115" y2="118" gradientUnits="userSpaceOnUse">
+                            <stop offset="0%" stop-color="#8A2D85"/>
+                            <stop offset="55%" stop-color="#6B2168"/>
+                            <stop offset="100%" stop-color="#4D144B"/>
+                        </linearGradient>
+                    </defs>
+                    <!-- Emblema Circular Yin-Yang Estilizado -->
+                    <g transform="translate(4, 2)">
+                        <!-- Parte Esquerda/Superior Magenta -->
+                        <path d="M58 2C26.5 2 1 27.5 1 59C1 90.5 26.5 116 58 116C44 103 37 86 41 67C44.5 50 56 38 71 31C80 26.5 84 18 81 10.5C78 4.5 68 2 58 2Z" fill="url(#personale-grad-light)"/>
+                        <!-- Parte Direita/Inferior Roxo Escuro -->
+                        <path d="M62 2.2C77 5 87 15 84 26C81 36 70 40 59 42C46 44.5 39 55 42 66C45 75 55 78 65 74C70 72 74 70 74 70C63 77 50 82 47 93C44 103 50 112 59 116C90.2 115.5 115 90.2 115 59C115 28.5 91.5 3.7 62 2.2Z" fill="url(#personale-grad-dark)"/>
+                        <!-- Esfera Superior -->
+                        <circle cx="66" cy="19" r="8.5" fill="#FFFFFF"/>
+                        <!-- Esfera Inferior -->
+                        <circle cx="56" cy="59" r="9.5" fill="#FFFFFF"/>
+                    </g>
+                    <!-- Tipografia "Personale" -->
+                    <text x="132" y="74" fill="#6B2168" font-family="'Inter', 'Segoe UI', sans-serif" font-size="56" font-weight="500" letter-spacing="-1.5">Personale</text>
+                    <!-- Subtítulo "PREMIUM FITNESS" -->
+                    <text x="196" y="102" fill="#0F1A3B" font-family="'Inter', 'Segoe UI', sans-serif" font-size="20" letter-spacing="1.2">
+                        <tspan font-weight="300">PREMIUM </tspan>
+                        <tspan font-weight="700">FITNESS</tspan>
+                    </text>
+                </svg>
+            </div>
+        </div>
+
+        <!-- Sync Status & Actions -->
+        <div class="flex items-center gap-2 sm:gap-3">
+            <div id="sync-status" class="flex items-center gap-1.5 text-xs bg-personale-purpleLight px-3 py-1.5 rounded-full border border-personale-lilac">
+                <span id="sync-dot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="sync-text" class="text-personale-navy font-semibold">Conectando...</span>
+            </div>
+            <button onclick="openImportModal()" title="Importar planilhas Ficha Manhã e Ficha Tarde/Noite (.xlsx)" class="bg-personale-purpleLight hover:bg-personale-lilac text-personale-purple border border-personale-lilac font-semibold text-xs sm:text-sm px-3 py-2 rounded-lg flex items-center gap-1.5 transition shadow-2xs">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+                <span class="hidden md:inline">Importar Excel</span>
+            </button>
+            <button onclick="openNewStudentModal()" class="bg-gradient-to-r from-personale-purple to-personale-magenta hover:from-personale-purpleDark hover:to-personale-purple text-white font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition shadow-sm">
+                <i data-lucide="user-plus" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">Novo Aluno</span>
+                <span class="sm:hidden">Novo</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Barra de "Ativos Agora" (Troca Rápida entre alunos no mesmo horário) -->
+    <div class="bg-personale-navy text-white px-4 py-2 flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0 shadow-xs">
+        <span class="text-xs font-semibold text-personale-magentaLight uppercase tracking-wider flex items-center gap-1 shrink-0 mr-1">
+            <i data-lucide="zap" class="w-3.5 h-3.5 text-personale-magentaLight"></i> Ativos Agora:
+        </span>
+        <div id="pinned-students-bar" class="flex items-center gap-2">
+            <!-- Pinned student pills injected here -->
+            <span class="text-xs text-slate-300 italic">Clique no ícone de alfinete na ficha de um aluno para fixá-lo aqui.</span>
+        </div>
+    </div>
+
+    <!-- Main Layout Container -->
+    <div class="flex flex-1 overflow-hidden relative">
+
+        <!-- Sidebar: Lista de Alunos (Ordem das planilhas Manhã / Tarde e Noite) -->
+        <aside id="sidebar" class="fixed inset-y-0 left-0 z-30 w-80 bg-white border-r border-personale-lilac flex flex-col transform -translate-x-full lg:relative lg:translate-x-0 transition-transform duration-200 ease-in-out shadow-xl lg:shadow-none">
+            <!-- Mobile Sidebar Header -->
+            <div class="p-3.5 bg-personale-navy text-white flex items-center justify-between lg:hidden">
+                <span class="font-semibold text-sm">Lista de Alunos • Personale</span>
+                <button id="close-sidebar-btn" class="p-1.5 rounded-lg bg-white/10 text-slate-200 hover:bg-white/20">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Search & Period Filter -->
+            <div class="p-3 border-b border-personale-lilac space-y-2.5 bg-personale-purpleLight/50">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-personale-purple/60 absolute left-3 top-2.5"></i>
+                    <input type="text" id="search-student" placeholder="Buscar aluno ou horário..." class="w-full pl-9 pr-3 py-2 text-sm bg-white border border-personale-lilac rounded-lg focus:outline-none focus:ring-2 focus:ring-personale-magenta">
+                </div>
+                <div class="grid grid-cols-3 gap-1 bg-personale-lilac/80 p-1 rounded-lg text-xs font-medium">
+                    <button onclick="setPeriodFilter('TODOS')" id="filter-TODOS" class="period-btn py-1.5 rounded-md bg-white text-personale-navy font-semibold shadow-xs transition">Todos</button>
+                    <button onclick="setPeriodFilter('MANHÃ')" id="filter-MANHÃ" class="period-btn py-1.5 rounded-md text-personale-purple hover:text-personale-navy transition">Manhã</button>
+                    <button onclick="setPeriodFilter('TARDE/NOITE')" id="filter-TARDE/NOITE" class="period-btn py-1.5 rounded-md text-personale-purple hover:text-personale-navy transition">Tarde/Noite</button>
+                </div>
+            </div>
+
+            <!-- Students List -->
+            <div id="students-list" class="flex-1 overflow-y-auto divide-y divide-personale-lilac/60">
+                <!-- Student items injected by JS -->
+            </div>
+        </aside>
+
+        <!-- Overlay for mobile sidebar -->
+        <div id="sidebar-overlay" class="fixed inset-0 bg-personale-navyDark/60 z-20 hidden lg:hidden backdrop-blur-xs"></div>
+
+        <!-- Main Content Area: Student Workout Sheet & Evolution -->
+        <main class="flex-1 overflow-y-auto bg-[#faf8fa] p-3 sm:p-6" id="main-content">
+            <div id="empty-state" class="h-full flex flex-col items-center justify-center text-center p-6">
+                <div class="bg-personale-purpleLight p-4 rounded-full mb-4 border border-personale-lilac">
+                    <i data-lucide="clipboard-list" class="w-10 h-10 text-personale-purple"></i>
+                </div>
+                <h2 class="text-lg font-bold text-personale-navy">Selecione um aluno</h2>
+                <p class="text-sm text-slate-500 max-w-md mt-1">Escolha um aluno na lista lateral (organizada por Manhã e Tarde/Noite) ou cadastre um novo aluno para visualizar e editar a ficha de treino.</p>
+            </div>
+
+            <div id="student-detail-view" class="hidden max-w-5xl mx-auto space-y-5 pb-16">
+                <!-- Student Header Card -->
+                <div class="bg-white rounded-xl border border-personale-lilac shadow-xs p-4 sm:p-5">
+                    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                        <div class="space-y-1 flex-1">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span id="detail-period-badge" class="text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-personale-purpleLight text-personale-purple">MANHÃ • 06:00</span>
+                                <span id="detail-freq-badge" class="text-xs font-medium text-personale-navy bg-slate-100 px-2.5 py-0.5 rounded-full">3x / semana</span>
+                                <span id="detail-start-date" class="text-xs text-slate-400">Início: 10/11/2025</span>
+                            </div>
+                            <div class="flex items-center gap-2 pt-1">
+                                <h2 id="detail-name" class="text-xl sm:text-2xl font-bold text-personale-navy">Nome do Aluno</h2>
+                                <button id="pin-student-btn" onclick="togglePinCurrentStudent()" title="Fixar na barra Ativos Agora" class="p-1.5 rounded-lg border border-slate-200 hover:bg-personale-purpleLight text-slate-500 transition">
+                                    <i data-lucide="pin" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="openEditProfileModal()" title="Editar Dados / Anamnese" class="p-1.5 rounded-lg border border-slate-200 hover:bg-personale-purpleLight text-slate-500 transition">
+                                    <i data-lucide="edit-3" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                            <p class="text-sm text-slate-600"><strong class="font-semibold text-personale-navy">Objetivo:</strong> <span id="detail-goal">Hipertrofia e condicionamento</span></p>
+                        </div>
+
+                        <!-- Quick Attendance Action -->
+                        <div class="flex flex-col sm:flex-row md:flex-col items-stretch sm:items-center md:items-end gap-2 shrink-0">
+                            <div class="flex items-center gap-1.5 bg-personale-purpleLight border border-personale-lilac p-1.5 rounded-xl">
+                                <select id="attendance-workout-select" class="bg-white border border-personale-lilac text-personale-navy text-xs sm:text-sm font-semibold rounded-lg px-2.5 py-2 focus:outline-none focus:ring-2 focus:ring-personale-magenta">
+                                    <option value="Treino A">Treino A</option>
+                                    <option value="Treino B">Treino B</option>
+                                </select>
+                                <button onclick="registerAttendanceToday()" class="bg-personale-purple hover:bg-personale-purpleDark text-white font-semibold text-xs sm:text-sm px-3.5 py-2 rounded-lg flex items-center gap-1.5 transition shadow-xs">
+                                    <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                                    <span>Marcar Presença Hoje</span>
+                                </button>
+                            </div>
+                            <span id="last-attendance-label" class="text-xs text-slate-500 text-right">Última presença: --/--/----</span>
+                        </div>
+                    </div>
+
+                    <!-- Anamnese / Restrições Clínicas Alert Box -->
+                    <div class="mt-4 bg-rose-50/80 border border-rose-200/90 rounded-lg p-3 flex items-start gap-2.5">
+                        <i data-lucide="heart-pulse" class="w-4 h-4 text-rose-600 shrink-0 mt-0.5"></i>
+                        <div class="text-xs sm:text-sm text-rose-950 flex-1">
+                            <span class="font-bold text-rose-800">Restrições / Saúde / Observações: </span>
+                            <span id="detail-medical" class="editable-text cursor-pointer hover:underline" onclick="openEditProfileModal()">Nenhuma restrição relatada.</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Navigation Tabs: Ficha de Treino vs Evolução & Frequência -->
+                <div class="flex items-center justify-between border-b border-personale-lilac">
+                    <div class="flex gap-2">
+                        <button onclick="switchMainTab('workouts')" id="tab-btn-workouts" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-personale-purple text-personale-purple flex items-center gap-2 transition">
+                            <i data-lucide="list-checks" class="w-4 h-4"></i>
+                            <span>Ficha de Treinos</span>
+                        </button>
+                        <button onclick="switchMainTab('evolution')" id="tab-btn-evolution" class="px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-personale-navy flex items-center gap-2 transition">
+                            <i data-lucide="trending-up" class="w-4 h-4"></i>
+                            <span>Evolução & Frequência</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- TAB 1: WORKOUTS SHEET -->
+                <div id="tab-content-workouts" class="space-y-4">
+                    <!-- Workout Sub-tabs (Treino A, B, C...) + Add Workout -->
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div id="workout-tabs-list" class="flex flex-wrap items-center gap-1.5">
+                            <!-- Workout buttons injected here -->
+                        </div>
+                        <button onclick="addNewWorkoutDivision()" class="text-xs font-semibold text-personale-purple bg-personale-purpleLight hover:bg-personale-lilac border border-personale-lilac px-3 py-1.5 rounded-lg flex items-center gap-1 transition">
+                            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Nova Divisão (Ex: Treino C)
+                        </button>
+                    </div>
+
+                    <!-- Active Workout Card -->
+                    <div id="active-workout-container" class="bg-white rounded-xl border border-personale-lilac shadow-xs overflow-hidden">
+                        <!-- Workout Header (Foco muscular & Data troca) -->
+                        <div class="bg-personale-purpleLight/60 border-b border-personale-lilac p-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div class="flex-1 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+                                <div>
+                                    <label class="text-[10px] font-bold uppercase text-personale-purple/70 block">Divisão / Foco Muscular</label>
+                                    <input type="text" id="workout-focus-input" onchange="updateWorkoutMeta('focus', this.value)" class="font-bold text-personale-navy bg-transparent border-b border-dashed border-personale-purple/40 focus:border-personale-magenta focus:outline-none text-sm sm:text-base w-full sm:w-64" placeholder="Ex: Inferiores Completo">
+                                </div>
+                                <div>
+                                    <label class="text-[10px] font-bold uppercase text-personale-purple/70 block">Início / Troca desta Ficha</label>
+                                    <input type="text" id="workout-date-input" onchange="updateWorkoutMeta('updatedAt', this.value)" class="text-xs sm:text-sm font-medium text-slate-600 bg-transparent border-b border-dashed border-personale-purple/40 focus:border-personale-magenta focus:outline-none w-32" placeholder="DD/MM/AAAA">
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 self-end sm:self-center">
+                                <button onclick="deleteCurrentWorkoutDivision()" title="Excluir esta divisão de treino" class="text-xs text-rose-600 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg border border-transparent hover:border-rose-200 transition flex items-center gap-1">
+                                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Excluir Divisão
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Exercises List (Auto-save on edit + Last 2 history logs) -->
+                        <div id="exercises-list" class="divide-y divide-personale-lilac/60">
+                            <!-- Exercise rows injected here -->
+                        </div>
+
+                        <!-- Add Exercise Footer -->
+                        <div class="p-3.5 bg-personale-purpleLight/40 border-t border-personale-lilac">
+                            <button onclick="addExerciseToCurrentWorkout()" class="w-full sm:w-auto bg-personale-navy hover:bg-personale-navyDark text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-lg flex items-center justify-center gap-2 transition shadow-xs">
+                                <i data-lucide="plus-circle" class="w-4 h-4 text-personale-magentaLight"></i>
+                                <span>Adicionar Exercício</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB 2: EVOLUTION & ATTENDANCE DATABASE -->
+                <div id="tab-content-evolution" class="hidden space-y-5">
+                    <!-- KPIs Summary -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="bg-white p-4 rounded-xl border border-personale-lilac shadow-xs">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Total de Treinos Registrados</span>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-total-sessions" class="text-2xl font-bold text-personale-navy">0</span>
+                                <span class="text-xs text-personale-purple font-medium">sessões</span>
+                            </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-xl border border-personale-lilac shadow-xs">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Presenças nos Últimos 30 Dias</span>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-month-sessions" class="text-2xl font-bold text-personale-purple">0</span>
+                                <span id="kpi-target-sessions" class="text-xs text-slate-500">meta: 12/mês</span>
+                            </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-xl border border-personale-lilac shadow-xs">
+                            <span class="text-xs font-semibold text-slate-500 uppercase">Alterações de Carga Registradas</span>
+                            <div class="flex items-baseline gap-2 mt-1">
+                                <span id="kpi-load-updates" class="text-2xl font-bold text-personale-magenta">0</span>
+                                <span class="text-xs text-slate-500">progressões</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Load Progression Chart -->
+                    <div class="bg-white p-4 sm:p-5 rounded-xl border border-personale-lilac shadow-xs">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                            <div>
+                                <h3 class="font-bold text-personale-navy text-base">Gráfico de Evolução de Cargas</h3>
+                                <p class="text-xs text-slate-500">Selecione um exercício para visualizar o histórico de peso (kg)</p>
+                            </div>
+                            <select id="chart-exercise-select" onchange="renderLoadChart()" class="bg-personale-purpleLight/50 border border-personale-lilac text-personale-navy text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-personale-magenta">
+                                <!-- Options populated dynamically -->
+                            </select>
+                        </div>
+                        <div class="h-64 w-full relative">
+                            <canvas id="loadEvolutionChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Attendance History Log -->
+                    <div class="bg-white p-4 sm:p-5 rounded-xl border border-personale-lilac shadow-xs">
+                        <div class="flex items-center justify-between mb-3">
+                            <div>
+                                <h3 class="font-bold text-personale-navy text-base">Histórico de Presença (Frequência)</h3>
+                                <p class="text-xs text-slate-500">Datas e treinos realizados pelo aluno</p>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="date" id="manual-attendance-date" class="text-xs border border-personale-lilac rounded-lg px-2 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                                <button onclick="addManualAttendance()" class="text-xs bg-personale-navy hover:bg-personale-navyDark text-white px-3 py-1.5 rounded-lg font-medium transition">Lançar Data</button>
+                            </div>
+                        </div>
+                        <div id="attendance-history-list" class="flex flex-wrap gap-2 max-h-60 overflow-y-auto pt-1">
+                            <!-- Attendance badges injected here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Modal: Cadastrar Novo Aluno / Editar Perfil -->
+    <div id="student-modal" class="fixed inset-0 bg-personale-navyDark/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 border border-personale-lilac">
+            <div class="bg-personale-navy text-white px-5 py-4 flex items-center justify-between">
+                <h3 id="modal-title" class="font-bold text-base sm:text-lg">Cadastrar Novo Aluno</h3>
+                <button onclick="closeStudentModal()" class="text-slate-300 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="student-form" onsubmit="handleSaveStudent(event)" class="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
+                <input type="hidden" id="form-student-id">
+                
+                <div>
+                    <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Nome Completo do Aluno *</label>
+                    <input type="text" id="form-name" required placeholder="Ex: Ana Paula Silva" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Turno (Planilha) *</label>
+                        <select id="form-period" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <option value="MANHÃ">MANHÃ</option>
+                            <option value="TARDE/NOITE">TARDE/NOITE</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Horário Habitual</label>
+                        <input type="text" id="form-time" placeholder="Ex: 07:00 ou 18:30" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Idade</label>
+                        <input type="number" id="form-age" placeholder="Ex: 34" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Frequência Semanal</label>
+                        <select id="form-frequency" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <option value="1x na semana">1x na semana</option>
+                            <option value="2x na semana">2x na semana</option>
+                            <option value="3x na semana" selected>3x na semana</option>
+                            <option value="4x na semana">4x na semana</option>
+                            <option value="5x na semana">5x na semana</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Data Início</label>
+                        <input type="text" id="form-start-date" placeholder="DD/MM/AAAA" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Objetivo Principal</label>
+                    <input type="text" id="form-goal" placeholder="Ex: Hipertrofia, Emagrecimento, Fortalecimento..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Histórico Clínico / Restrições / Lesões</label>
+                    <textarea id="form-medical" rows="3" placeholder="Ex: Condromalácia patelar joelho direito, evitar impacto. Dor lombar leve..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-personale-magenta focus:outline-none"></textarea>
+                </div>
+
+                <div class="pt-2 flex items-center justify-between border-t border-slate-200">
+                    <button type="button" id="delete-student-btn" onclick="deleteCurrentStudent()" class="hidden text-xs font-semibold text-rose-600 hover:bg-rose-50 px-3 py-2 rounded-lg transition">
+                        Excluir Aluno
+                    </button>
+                    <div class="flex items-center gap-2 ml-auto">
+                        <button type="button" onclick="closeStudentModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+                        <button type="submit" class="px-5 py-2 text-sm font-semibold bg-personale-purple hover:bg-personale-purpleDark text-white rounded-lg shadow-xs transition">Salvar Ficha</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal: Importar Planilhas Excel (.xlsx) -->
+    <div id="import-modal" class="fixed inset-0 bg-personale-navyDark/60 z-50 hidden items-center justify-center p-4 backdrop-blur-xs">
+        <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl overflow-hidden border border-personale-lilac">
+            <div class="bg-personale-navy text-white px-5 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                    <i data-lucide="file-spreadsheet" class="w-5 h-5 text-personale-magentaLight"></i>
+                    <h3 class="font-bold text-base sm:text-lg">Importar Planilhas Excel (.xlsx)</h3>
+                </div>
+                <button onclick="closeImportModal()" class="text-slate-300 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
+                <p class="text-xs sm:text-sm text-slate-600">
+                    Selecione os arquivos <strong>Ficha Manhã.xlsx</strong> e/ou <strong>Ficha Tarde e Noite.xlsx</strong>. O sistema identificará automaticamente as abas dos alunos, horários, anamnese e treinos na ordem da planilha.
+                </p>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Turno Padrão do Arquivo</label>
+                        <select id="import-default-period" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <option value="AUTO">Detectar pelo nome do arquivo</option>
+                            <option value="MANHÃ">MANHÃ</option>
+                            <option value="TARDE/NOITE">TARDE/NOITE</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold uppercase text-personale-navy mb-1">Modo de Importação</label>
+                        <select id="import-mode" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            <option value="REPLACE_EXAMPLES">Substituir alunos de exemplo</option>
+                            <option value="APPEND">Adicionar aos alunos existentes</option>
+                        </select>
+                    </div>
+                </div>
+
+                <label for="excel-file-input" class="border-2 border-dashed border-personale-magenta/50 hover:border-personale-magenta bg-personale-purpleLight/40 hover:bg-personale-purpleLight/70 rounded-xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition">
+                    <i data-lucide="upload-cloud" class="w-9 h-9 text-personale-purple mb-2"></i>
+                    <span class="text-sm font-bold text-personale-navy">Clique para selecionar suas planilhas (.xlsx ou .xls)</span>
+                    <span class="text-xs text-slate-500 mt-1">Você pode selecionar um ou múltiplos arquivos de uma vez</span>
+                    <input type="file" id="excel-file-input" accept=".xlsx,.xls,.csv" multiple class="hidden" onchange="handleExcelFilesSelected(event)">
+                </label>
+
+                <div id="import-preview-box" class="hidden space-y-2 bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase text-personale-purple" id="import-summary-title">0 alunos identificados</span>
+                        <span class="text-[11px] text-slate-500">Ordem preservada</span>
+                    </div>
+                    <div id="import-preview-list" class="max-h-44 overflow-y-auto divide-y divide-slate-200 text-xs">
+                        <!-- Preview items -->
+                    </div>
+                </div>
+
+                <div class="pt-2 flex items-center justify-end gap-2 border-t border-slate-200">
+                    <button type="button" onclick="closeImportModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg">Cancelar</button>
+                    <button type="button" id="confirm-import-btn" disabled onclick="confirmExcelImport()" class="px-5 py-2 text-sm font-semibold bg-personale-purple hover:bg-personale-purpleDark disabled:opacity-40 text-white rounded-lg shadow-xs transition flex items-center gap-1.5">
+                        <i data-lucide="check" class="w-4 h-4"></i>
+                        <span>Importar para Nuvem</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Container (No alert() used!) -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Firebase & Application Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. CONFIGURAÇÃO FIREBASE & SINCRONIZAÇÃO
+        // ==========================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'personal-pro-default';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let isCloudConnected = false;
+
+        // Estado Global da Aplicação
+        let students = [];
+        let selectedStudentId = null;
+        let activeWorkoutIndex = 0;
+        let periodFilter = 'TODOS';
+        let pinnedStudentIds = [];
+        let loadChartInstance = null;
+
+        // Helper de Data Formatada (DD/MM/YYYY)
+        function getTodayFormatted() {
+            const now = new Date();
+            const d = String(now.getDate()).padStart(2, '0');
+            const m = String(now.getMonth() + 1).padStart(2, '0');
+            const y = now.getFullYear();
+            return `${d}/${m}/${y}`;
+        }
+
+        function getTodayISO() {
+            const now = new Date();
+            return now.toISOString().split('T')[0];
+        }
+
+        // ==========================================
+        // 2. DADOS INICIAIS EXTRAÍDOS DAS PLANILHAS
+        // (Ordem fiel à Ficha Manhã e Ficha Tarde e Noite)
+        // ==========================================
+        const INITIAL_SEED_STUDENTS = [
+            {
+                id: "aluno_01",
+                order: 1,
+                name: "Mariana Costa",
+                period: "MANHÃ",
+                time: "06:00",
+                age: 32,
+                frequency: "3x na semana",
+                startDate: "03/11/2025",
+                goal: "Hipertrofia e definição muscular",
+                medical: "Condromalácia patelar leve no joelho esquerdo (evitar amplitude excessiva no agachamento livre).",
+                attendance: [
+                    { date: "2026-12-01", displayDate: "01/12/2026", workout: "Treino A" },
+                    { date: "2026-12-03", displayDate: "03/12/2026", workout: "Treino B" },
+                    { date: "2026-12-05", displayDate: "05/12/2026", workout: "Treino C" },
+                    { date: "2026-12-08", displayDate: "08/12/2026", workout: "Treino A" },
+                    { date: "2026-12-10", displayDate: "10/12/2026", workout: "Treino B" },
+                    { date: "2026-12-14", displayDate: "14/12/2026", workout: "Treino C" }
+                ],
+                workouts: [
+                    {
+                        name: "Treino A",
+                        focus: "Inferiores (Quadríceps / Glúteo)",
+                        updatedAt: "01/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_m1",
+                                name: "Mobilidade de Quadril e Tornozelo",
+                                sets: "2",
+                                reps: "10 cada",
+                                rest: "30 seg",
+                                load: "Peso corporal",
+                                notes: "Aquecimento articular",
+                                history: [],
+                                loadHistory: []
+                            },
+                            {
+                                id: "ex_m2",
+                                name: "Leg Press 45°",
+                                sets: "4",
+                                reps: "10 a 12",
+                                rest: "60 seg",
+                                load: "110 kg",
+                                notes: "Pés na largura dos ombros, cadência 2-0-2",
+                                history: [
+                                    { date: "08/12/2026", text: "Carga: 100 kg → 110 kg" },
+                                    { date: "01/12/2026", text: "Carga: 90 kg → 100 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "03/11/2025", weight: 80 },
+                                    { date: "01/12/2026", weight: 100 },
+                                    { date: "08/12/2026", weight: 110 }
+                                ]
+                            },
+                            {
+                                id: "ex_m3",
+                                name: "Cadeira Extensora",
+                                sets: "3",
+                                reps: "12 + Drop",
+                                rest: "45 seg",
+                                load: "45 kg",
+                                notes: "Drop-set na última série (-15kg)",
+                                history: [
+                                    { date: "08/12/2026", text: "Carga: 40 kg → 45 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "03/11/2025", weight: 35 },
+                                    { date: "08/12/2026", weight: 45 }
+                                ]
+                            },
+                            {
+                                id: "ex_m4",
+                                name: "Elevação Pélvica Máquina",
+                                sets: "4",
+                                reps: "10",
+                                rest: "60 seg",
+                                load: "70 kg",
+                                notes: "Pico de contração 2s em cima",
+                                history: [
+                                    { date: "01/12/2026", text: "Carga: 60 kg → 70 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "03/11/2025", weight: 50 },
+                                    { date: "01/12/2026", weight: 70 }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        name: "Treino B",
+                        focus: "Superiores Completo + Core",
+                        updatedAt: "01/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_m5",
+                                name: "Puxada Frontal Aberta",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "35 kg",
+                                notes: "Controlar retorno escapular",
+                                history: [
+                                    { date: "10/12/2026", text: "Carga: 30 kg → 35 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "03/11/2025", weight: 25 },
+                                    { date: "10/12/2026", weight: 35 }
+                                ]
+                            },
+                            {
+                                id: "ex_m6",
+                                name: "Supino Reto com Halteres",
+                                sets: "3",
+                                reps: "10 a 12",
+                                rest: "60 seg",
+                                load: "12 kg",
+                                notes: "Cada lado",
+                                history: [],
+                                loadHistory: [
+                                    { date: "03/11/2025", weight: 10 },
+                                    { date: "10/12/2026", weight: 12 }
+                                ]
+                            },
+                            {
+                                id: "ex_m7",
+                                name: "Prancha Isométrica",
+                                sets: "3",
+                                reps: "45 seg",
+                                rest: "30 seg",
+                                load: "Corporal",
+                                notes: "Abdômen bem travado",
+                                history: [],
+                                loadHistory: []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: "aluno_02",
+                order: 2,
+                name: "Carlos Eduardo Mendes",
+                period: "MANHÃ",
+                time: "06:40",
+                age: 45,
+                frequency: "4x na semana",
+                startDate: "15/10/2025",
+                goal: "Emagrecimento e fortalecimento lombar",
+                medical: "Protusão discal L4-L5. Evitar flexão de tronco com carga e impacto.",
+                attendance: [
+                    { date: "2026-12-02", displayDate: "02/12/2026", workout: "Treino A" },
+                    { date: "2026-12-04", displayDate: "04/12/2026", workout: "Treino B" },
+                    { date: "2026-12-09", displayDate: "09/12/2026", workout: "Treino A" },
+                    { date: "2026-12-11", displayDate: "11/12/2026", workout: "Treino B" }
+                ],
+                workouts: [
+                    {
+                        name: "Treino A",
+                        focus: "Peito, Ombro e Tríceps + Cardio",
+                        updatedAt: "02/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_c1",
+                                name: "Supino Vertical Máquina",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "45 kg",
+                                notes: "Apoiar bem a lombar no encosto",
+                                history: [
+                                    { date: "09/12/2026", text: "Carga: 40 kg → 45 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "15/10/2025", weight: 30 },
+                                    { date: "09/12/2026", weight: 45 }
+                                ]
+                            },
+                            {
+                                id: "ex_c2",
+                                name: "Elevação Lateral Halteres",
+                                sets: "3",
+                                reps: "15",
+                                rest: "40 seg",
+                                load: "8 kg",
+                                notes: "Sem balançar o tronco",
+                                history: [],
+                                loadHistory: [
+                                    { date: "15/10/2025", weight: 6 },
+                                    { date: "09/12/2026", weight: 8 }
+                                ]
+                            },
+                            {
+                                id: "ex_c3",
+                                name: "Esteira Caminhada Inclinada",
+                                sets: "1",
+                                reps: "20 min",
+                                rest: "-",
+                                load: "Vel 5.8 / Inc 5%",
+                                notes: "Zona aeróbica moderada",
+                                history: [],
+                                loadHistory: []
+                            }
+                        ]
+                    },
+                    {
+                        name: "Treino B",
+                        focus: "Costas, Bíceps e Inferiores",
+                        updatedAt: "02/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_c4",
+                                name: "Remada Baixa Triângulo",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "50 kg",
+                                notes: "Coluna neutra",
+                                history: [
+                                    { date: "11/12/2026", text: "Carga: 45 kg → 50 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "15/10/2025", weight: 35 },
+                                    { date: "11/12/2026", weight: 50 }
+                                ]
+                            },
+                            {
+                                id: "ex_c5",
+                                name: "Mesa Flexora",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "35 kg",
+                                notes: "Quadril colado no banco",
+                                history: [],
+                                loadHistory: [
+                                    { date: "15/10/2025", weight: 25 },
+                                    { date: "11/12/2026", weight: 35 }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: "aluno_03",
+                order: 3,
+                name: "Fernanda Oliveira",
+                period: "MANHÃ",
+                time: "07:20",
+                age: 28,
+                frequency: "3x na semana",
+                startDate: "10/11/2025",
+                goal: "Condicionamento físico e hipertrofia",
+                medical: "Sem restrições clínicas.",
+                attendance: [
+                    { date: "2026-12-03", displayDate: "03/12/2026", workout: "Treino A" },
+                    { date: "2026-12-10", displayDate: "10/12/2026", workout: "Treino B" }
+                ],
+                workouts: [
+                    {
+                        name: "Treino A",
+                        focus: "Full Body Metabólico",
+                        updatedAt: "10/11/2025",
+                        exercises: [
+                            {
+                                id: "ex_f1",
+                                name: "Agachamento Goblet com Halter",
+                                sets: "3",
+                                reps: "15",
+                                rest: "45 seg",
+                                load: "16 kg",
+                                notes: "Descer até 90 graus",
+                                history: [],
+                                loadHistory: [{ date: "10/11/2025", weight: 16 }]
+                            },
+                            {
+                                id: "ex_f2",
+                                name: "Remada Curvada Halteres",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "10 kg",
+                                notes: "Cada braço",
+                                history: [],
+                                loadHistory: [{ date: "10/11/2025", weight: 10 }]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: "aluno_04",
+                order: 4,
+                name: "Rafael Souza",
+                period: "TARDE/NOITE",
+                time: "17:30",
+                age: 36,
+                frequency: "4x na semana",
+                startDate: "01/09/2025",
+                goal: "Hipertrofia e ganho de força",
+                medical: "Tendinite supraespinhal ombro direito (evitar desenvolvimento atrás da nuca).",
+                attendance: [
+                    { date: "2026-12-02", displayDate: "02/12/2026", workout: "Treino A" },
+                    { date: "2026-12-04", displayDate: "04/12/2026", workout: "Treino B" },
+                    { date: "2026-12-09", displayDate: "09/12/2026", workout: "Treino A" },
+                    { date: "2026-12-15", displayDate: "15/12/2026", workout: "Treino B" }
+                ],
+                workouts: [
+                    {
+                        name: "Treino A",
+                        focus: "Superiores Push (Peito / Ombro / Tríceps)",
+                        updatedAt: "01/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_r1",
+                                name: "Supino Inclinado Halteres",
+                                sets: "4",
+                                reps: "8 a 10",
+                                rest: "60 seg",
+                                load: "26 kg",
+                                notes: "Cotovelos a 45° para proteger ombro",
+                                history: [
+                                    { date: "09/12/2026", text: "Carga: 24 kg → 26 kg" },
+                                    { date: "02/12/2026", text: "Carga: 22 kg → 24 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "01/09/2025", weight: 18 },
+                                    { date: "02/12/2026", weight: 24 },
+                                    { date: "09/12/2026", weight: 26 }
+                                ]
+                            },
+                            {
+                                id: "ex_r2",
+                                name: "Tríceps Corda Polia",
+                                sets: "3",
+                                reps: "12",
+                                rest: "45 seg",
+                                load: "25 kg",
+                                notes: "Abrir bem a corda no final",
+                                history: [],
+                                loadHistory: [
+                                    { date: "01/09/2025", weight: 20 },
+                                    { date: "09/12/2026", weight: 25 }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        name: "Treino B",
+                        focus: "Inferiores Completo",
+                        updatedAt: "01/12/2026",
+                        exercises: [
+                            {
+                                id: "ex_r3",
+                                name: "Agachamento Hack Machine",
+                                sets: "4",
+                                reps: "10",
+                                rest: "60 seg",
+                                load: "80 kg",
+                                notes: "Cadência controlada",
+                                history: [
+                                    { date: "15/12/2026", text: "Carga: 70 kg → 80 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "01/09/2025", weight: 50 },
+                                    { date: "15/12/2026", weight: 80 }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                id: "aluno_05",
+                order: 5,
+                name: "Juliana Martins",
+                period: "TARDE/NOITE",
+                time: "18:30",
+                age: 41,
+                frequency: "3x na semana",
+                startDate: "20/10/2025",
+                goal: "Saúde, postura e tonificação",
+                medical: "Hipertensão controlada (aferir PA se relatar tontura, evitar manobra de Valsalva).",
+                attendance: [
+                    { date: "2026-12-08", displayDate: "08/12/2026", workout: "Treino A" },
+                    { date: "2026-12-12", displayDate: "12/12/2026", workout: "Treino B" }
+                ],
+                workouts: [
+                    {
+                        name: "Treino A",
+                        focus: "Inferiores + Core",
+                        updatedAt: "20/10/2025",
+                        exercises: [
+                            {
+                                id: "ex_j1",
+                                name: "Cadeira Abdutora",
+                                sets: "3",
+                                reps: "15",
+                                rest: "40 seg",
+                                load: "45 kg",
+                                notes: "Tronco levemente inclinado à frente",
+                                history: [
+                                    { date: "08/12/2026", text: "Carga: 40 kg → 45 kg" }
+                                ],
+                                loadHistory: [
+                                    { date: "20/10/2025", weight: 35 },
+                                    { date: "08/12/2026", weight: 45 }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }
+        ];
+
+        // ==========================================
+        // 3. INICIALIZAÇÃO DO BANCO DE DADOS EM NUVEM
+        // ==========================================
+        async function initApp() {
+            lucide.createIcons();
+            setupEventListeners();
+
+            if (!firebaseConfig) {
+                updateSyncBadge('offline', 'Modo Local (Sem Nuvem)');
+                students = JSON.parse(JSON.stringify(INITIAL_SEED_STUDENTS));
+                renderAll();
+                if (students.length > 0) selectStudent(students[0].id);
+                return;
+            }
+
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // Regra 3: Autenticar ANTES de qualquer consulta ao Firestore
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                currentUser = auth.currentUser;
+                if (!currentUser) return;
+
+                isCloudConnected = true;
+                updateSyncBadge('online', 'Sincronizado (Nuvem)');
+
+                // Regra 1: Caminho estrito /artifacts/{appId}/public/data/{collectionName}
+                const studentsColRef = collection(db, 'artifacts', appId, 'public', 'data', 'personal_students');
+
+                onSnapshot(studentsColRef, async (snapshot) => {
+                    if (snapshot.empty) {
+                        // Popula banco inicial na primeira execução
+                        for (const st of INITIAL_SEED_STUDENTS) {
+                            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', st.id);
+                            await setDoc(docRef, st);
+                        }
+                        return;
+                    }
+
+                    const loaded = [];
+                    snapshot.forEach((docSnap) => {
+                        loaded.push({ id: docSnap.id, ...docSnap.data() });
+                    });
+
+                    // Ordenar fielmente pela ordem das planilhas (order)
+                    loaded.sort((a, b) => (a.order || 999) - (b.order || 999));
+                    students = loaded;
+
+                    if (!selectedStudentId && students.length > 0) {
+                        selectedStudentId = students[0].id;
+                    } else if (selectedStudentId && !students.find(s => s.id === selectedStudentId)) {
+                        selectedStudentId = students.length > 0 ? students[0].id : null;
+                    }
+
+                    renderAll();
+                }, (error) => {
+                    console.error("Erro na sincronização:", error);
+                    updateSyncBadge('error', 'Erro de Sincronização');
+                });
+
+            } catch (err) {
+                console.error("Falha ao iniciar Firebase:", err);
+                updateSyncBadge('offline', 'Modo Offline');
+                students = JSON.parse(JSON.stringify(INITIAL_SEED_STUDENTS));
+                renderAll();
+                if (students.length > 0) selectStudent(students[0].id);
+            }
+        }
+
+        function updateSyncBadge(status, text) {
+            const dot = document.getElementById('sync-dot');
+            const label = document.getElementById('sync-text');
+            label.textContent = text;
+            dot.className = 'w-2 h-2 rounded-full ';
+            if (status === 'online') {
+                dot.className += 'bg-personale-magenta';
+            } else if (status === 'saving') {
+                dot.className += 'bg-amber-400 animate-ping';
+            } else {
+                dot.className += 'bg-rose-500';
+            }
+        }
+
+        // Persistência Automática em Tempo Real
+        async function saveStudentToCloud(studentObj) {
+            // Atualiza estado local imediatamente para UI instantânea
+            const idx = students.findIndex(s => s.id === studentObj.id);
+            if (idx !== -1) {
+                students[idx] = studentObj;
+            } else {
+                students.push(studentObj);
+            }
+            renderAll();
+
+            if (isCloudConnected && currentUser && db) {
+                try {
+                    updateSyncBadge('saving', 'Salvando...');
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', studentObj.id);
+                    await setDoc(docRef, studentObj);
+                    setTimeout(() => updateSyncBadge('online', 'Sincronizado (Nuvem)'), 400);
+                } catch (e) {
+                    console.error("Erro ao salvar:", e);
+                    showToast("Erro ao sincronizar na nuvem.", "error");
+                }
+            }
+        }
+
+        // ==========================================
+        // 4. RENDERIZAÇÃO DA INTERFACE
+        // ==========================================
+        function renderAll() {
+            renderSidebarList();
+            renderPinnedBar();
+            renderSelectedStudent();
+            lucide.createIcons();
+        }
+
+        function renderSidebarList() {
+            const listEl = document.getElementById('students-list');
+            const searchQuery = document.getElementById('search-student').value.toLowerCase().trim();
+
+            const filtered = students.filter(st => {
+                const matchesPeriod = periodFilter === 'TODOS' || st.period === periodFilter;
+                const matchesSearch = !searchQuery || 
+                    st.name.toLowerCase().includes(searchQuery) || 
+                    (st.time && st.time.toLowerCase().includes(searchQuery)) ||
+                    (st.goal && st.goal.toLowerCase().includes(searchQuery));
+                return matchesPeriod && matchesSearch;
+            });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Nenhum aluno encontrado para este filtro.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.map(st => {
+                const isSelected = st.id === selectedStudentId;
+                const isMorning = st.period === 'MANHÃ';
+                const badgeStyle = isMorning ? 'bg-personale-purpleLight text-personale-purple' : 'bg-personale-navy/10 text-personale-navy';
+                const hasRestriction = st.medical && !st.medical.toLowerCase().includes('sem restri');
+
+                return `
+                    <div onclick="selectStudent('${st.id}')" class="p-3.5 cursor-pointer transition flex items-center justify-between gap-2 ${isSelected ? 'bg-personale-purpleLight/80 border-l-4 border-personale-magenta' : 'hover:bg-personale-purpleLight/30'}">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex items-center gap-1.5 mb-1">
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${badgeStyle}">${st.period} ${st.time ? '• ' + st.time : ''}</span>
+                                ${hasRestriction ? '<span title="Possui observação clínica" class="w-2 h-2 rounded-full bg-rose-500"></span>' : ''}
+                            </div>
+                            <h4 class="font-semibold text-sm text-personale-navy truncate">${st.name}</h4>
+                            <p class="text-xs text-slate-500 truncate">${st.frequency || ''} • ${st.workouts ? st.workouts.length + ' treinos' : 'Sem treinos'}</p>
+                        </div>
+                        <i data-lucide="chevron-right" class="w-4 h-4 ${isSelected ? 'text-personale-magenta' : 'text-slate-300'} shrink-0"></i>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderPinnedBar() {
+            const barEl = document.getElementById('pinned-students-bar');
+            if (pinnedStudentIds.length === 0) {
+                barEl.innerHTML = `<span class="text-xs text-slate-300 italic">Fixe os alunos que estão treinando agora para alternar com 1 toque.</span>`;
+                return;
+            }
+
+            barEl.innerHTML = pinnedStudentIds.map(id => {
+                const st = students.find(s => s.id === id);
+                if (!st) return '';
+                const isSelected = st.id === selectedStudentId;
+                return `
+                    <div class="flex items-center rounded-full text-xs font-semibold transition border ${isSelected ? 'bg-personale-magenta text-white border-personale-magenta shadow-xs' : 'bg-white/10 text-white border-white/20 hover:bg-white/20'}">
+                        <button onclick="selectStudent('${st.id}')" class="px-3 py-1 flex items-center gap-1.5">
+                            <span>${st.name.split(' ')[0]}</span>
+                            ${st.time ? `<span class="opacity-80 text-[10px]">(${st.time})</span>` : ''}
+                        </button>
+                        <button onclick="unpinStudent('${st.id}')" title="Desafixar" class="pr-2 pl-0.5 py-1 opacity-75 hover:opacity-100">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderSelectedStudent() {
+            const st = students.find(s => s.id === selectedStudentId);
+            const emptyState = document.getElementById('empty-state');
+            const detailView = document.getElementById('student-detail-view');
+
+            if (!st) {
+                emptyState.classList.remove('hidden');
+                detailView.classList.add('hidden');
+                return;
+            }
+
+            emptyState.classList.add('hidden');
+            detailView.classList.remove('hidden');
+
+            // Cabeçalho do Aluno
+            const periodBadge = document.getElementById('detail-period-badge');
+            periodBadge.textContent = `${st.period}${st.time ? ' • ' + st.time : ''}`;
+            periodBadge.className = `text-[11px] font-bold uppercase px-2.5 py-0.5 rounded-full ${st.period === 'MANHÃ' ? 'bg-personale-purpleLight text-personale-purple' : 'bg-personale-navy/10 text-personale-navy'}`;
+
+            document.getElementById('detail-freq-badge').textContent = `${st.frequency || 'Frequência não definida'}${st.age ? ' • ' + st.age + ' anos' : ''}`;
+            document.getElementById('detail-start-date').textContent = st.startDate ? `Início: ${st.startDate}` : '';
+            document.getElementById('detail-name').textContent = st.name;
+            document.getElementById('detail-goal').textContent = st.goal || 'Não informado';
+            document.getElementById('detail-medical').textContent = st.medical || 'Nenhuma restrição relatada.';
+
+            // Botão Pin
+            const pinBtn = document.getElementById('pin-student-btn');
+            const isPinned = pinnedStudentIds.includes(st.id);
+            pinBtn.className = `p-1.5 rounded-lg border transition ${isPinned ? 'bg-personale-magenta text-white border-personale-magenta' : 'border-slate-200 hover:bg-personale-purpleLight text-slate-500'}`;
+
+            // Select de Presença Hoje
+            const attSelect = document.getElementById('attendance-workout-select');
+            const workouts = st.workouts || [];
+            attSelect.innerHTML = workouts.length > 0
+                ? workouts.map(w => `<option value="${w.name}">${w.name}</option>`).join('')
+                : `<option value="Treino Geral">Treino Geral</option>`;
+
+            // Última Presença
+            const attendanceList = st.attendance || [];
+            if (attendanceList.length > 0) {
+                const sortedAtt = [...attendanceList].sort((a, b) => b.date.localeCompare(a.date));
+                const last = sortedAtt[0];
+                document.getElementById('last-attendance-label').textContent = `Última presença: ${last.displayDate} (${last.workout})`;
+            } else {
+                document.getElementById('last-attendance-label').textContent = 'Nenhuma presença registrada ainda';
+            }
+
+            // Renderiza Abas de Treino (A, B, C...)
+            renderWorkoutTabs(st);
+            renderActiveWorkoutExercises(st);
+            renderEvolutionSection(st);
+        }
+
+        function renderWorkoutTabs(st) {
+            const container = document.getElementById('workout-tabs-list');
+            const workouts = st.workouts || [];
+
+            if (activeWorkoutIndex >= workouts.length) {
+                activeWorkoutIndex = Math.max(0, workouts.length - 1);
+            }
+
+            container.innerHTML = workouts.map((w, idx) => {
+                const isActive = idx === activeWorkoutIndex;
+                return `
+                    <button onclick="selectWorkoutTab(${idx})" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold transition ${isActive ? 'bg-personale-navy text-white shadow-xs' : 'bg-white text-personale-navy border border-personale-lilac hover:bg-personale-purpleLight'}">
+                        ${w.name}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderActiveWorkoutExercises(st) {
+            const workouts = st.workouts || [];
+            const container = document.getElementById('active-workout-container');
+
+            if (workouts.length === 0) {
+                container.innerHTML = `
+                    <div class="p-8 text-center">
+                        <p class="text-sm text-slate-500 mb-3">Este aluno ainda não possui divisões de treino cadastradas.</p>
+                        <button onclick="addNewWorkoutDivision()" class="bg-personale-purple text-white text-sm font-semibold px-4 py-2 rounded-lg">Criar Treino A</button>
+                    </div>
+                `;
+                return;
+            }
+
+            const workout = workouts[activeWorkoutIndex];
+            document.getElementById('workout-focus-input').value = workout.focus || '';
+            document.getElementById('workout-date-input').value = workout.updatedAt || getTodayFormatted();
+
+            const listEl = document.getElementById('exercises-list');
+            const exercises = workout.exercises || [];
+
+            if (exercises.length === 0) {
+                listEl.innerHTML = `<div class="p-6 text-center text-sm text-slate-400">Nenhum exercício nesta divisão. Clique em "Adicionar Exercício" abaixo.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = exercises.map((ex, exIdx) => {
+                const historyLogs = (ex.history || []).slice(0, 2); // Sempre até as últimas 2 mudanças
+                return `
+                    <div class="p-3.5 sm:p-4 hover:bg-personale-purpleLight/20 transition group">
+                        <div class="grid grid-cols-12 gap-2 sm:gap-2.5 items-start">
+                            <!-- Nome do Exercício -->
+                            <div class="col-span-12 sm:col-span-4">
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block">Exercício</label>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-xs font-bold text-personale-purple w-5">${exIdx + 1}.</span>
+                                    <input type="text" value="${escapeHtml(ex.name)}" 
+                                        onchange="autoSaveExerciseField(${exIdx}, 'name', this.value)"
+                                        placeholder="Nome do exercício"
+                                        class="w-full font-semibold text-sm text-personale-navy bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                                </div>
+                            </div>
+
+                            <!-- Séries -->
+                            <div class="col-span-3 sm:col-span-1">
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Séries</label>
+                                <input type="text" value="${escapeHtml(ex.sets)}" 
+                                    onchange="autoSaveExerciseField(${exIdx}, 'sets', this.value)"
+                                    placeholder="3"
+                                    class="w-full text-sm text-center font-medium text-slate-800 bg-white border border-slate-200 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            </div>
+
+                            <!-- Repetições -->
+                            <div class="col-span-3 sm:col-span-2">
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Repetições</label>
+                                <input type="text" value="${escapeHtml(ex.reps)}" 
+                                    onchange="autoSaveExerciseField(${exIdx}, 'reps', this.value)"
+                                    placeholder="10-12"
+                                    class="w-full text-sm text-center font-medium text-slate-800 bg-white border border-slate-200 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            </div>
+
+                            <!-- Intervalo (Descanso) -->
+                            <div class="col-span-3 sm:col-span-2">
+                                <label class="text-[10px] font-bold uppercase text-slate-400 block text-center">Intervalo</label>
+                                <input type="text" value="${escapeHtml(ex.rest || '')}" 
+                                    onchange="autoSaveExerciseField(${exIdx}, 'rest', this.value)"
+                                    placeholder="45 seg"
+                                    class="w-full text-sm text-center font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-1.5 py-1.5 focus:bg-white focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            </div>
+
+                            <!-- Carga / Peso (Destaque para edição rápida na paleta Personale) -->
+                            <div class="col-span-3 sm:col-span-2">
+                                <label class="text-[10px] font-bold uppercase text-personale-purple block text-center">Carga</label>
+                                <input type="text" value="${escapeHtml(ex.load)}" 
+                                    onchange="autoSaveExerciseField(${exIdx}, 'load', this.value)"
+                                    placeholder="20 kg"
+                                    class="w-full text-sm text-center font-bold text-personale-purpleDark bg-personale-purpleLight border border-personale-magenta/40 rounded-lg px-1.5 py-1.5 focus:ring-2 focus:ring-personale-magenta focus:outline-none">
+                            </div>
+
+                            <!-- Ações (Mover / Excluir) -->
+                            <div class="col-span-12 sm:col-span-1 flex items-center justify-end gap-0.5 pt-1 sm:pt-4">
+                                <button onclick="moveExercise(${exIdx}, -1)" ${exIdx === 0 ? 'disabled' : ''} title="Subir" class="p-1 text-slate-400 hover:text-personale-navy disabled:opacity-30 rounded-lg hover:bg-personale-purpleLight">
+                                    <i data-lucide="arrow-up" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="moveExercise(${exIdx}, 1)" ${exIdx === exercises.length - 1 ? 'disabled' : ''} title="Descer" class="p-1 text-slate-400 hover:text-personale-navy disabled:opacity-30 rounded-lg hover:bg-personale-purpleLight">
+                                    <i data-lucide="arrow-down" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteExercise(${exIdx})" title="Remover exercício" class="p-1 text-slate-400 hover:text-rose-600 rounded-lg hover:bg-rose-50">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+
+                            <!-- Observações Técnicas -->
+                            <div class="col-span-12 sm:pl-7">
+                                <input type="text" value="${escapeHtml(ex.notes || '')}" 
+                                    onchange="autoSaveExerciseField(${exIdx}, 'notes', this.value)"
+                                    placeholder="Observações de execução (ex: Drop-set, cadência, descanso, adaptação...)"
+                                    class="w-full text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-lg px-2.5 py-1.5 focus:bg-white focus:ring-1 focus:ring-personale-magenta focus:outline-none">
+                            </div>
+
+                            <!-- Histórico das Últimas 2 Alterações -->
+                            <div class="col-span-12 sm:pl-7 flex flex-wrap items-center gap-2">
+                                <span class="text-[11px] font-semibold text-personale-purple/70 flex items-center gap-1">
+                                    <i data-lucide="history" class="w-3 h-3"></i> Últimas alterações:
+                                </span>
+                                ${historyLogs.length > 0 ? historyLogs.map(h => `
+                                    <span class="text-[11px] bg-personale-purpleLight/70 text-personale-navy px-2 py-0.5 rounded-md border border-personale-lilac">
+                                        <strong class="text-personale-purple">${h.date}:</strong> ${escapeHtml(h.text)}
+                                    </span>
+                                `).join('') : `<span class="text-[11px] text-slate-400 italic">Nenhuma alteração registrada após criação</span>`}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 5. SALVAMENTO AUTOMÁTICO E HISTÓRICO (2 ÚLTIMAS)
+        // ==========================================
+        window.autoSaveExerciseField = async function(exIdx, field, newValue) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+
+            const workout = st.workouts[activeWorkoutIndex];
+            const ex = workout.exercises[exIdx];
+            const oldValue = (ex[field] || '').trim();
+            const cleanNew = newValue.trim();
+
+            if (oldValue === cleanNew) return; // Sem mudança real
+
+            // Mapeia rótulo amigável do campo alterado
+            const fieldLabels = {
+                name: 'Exercício',
+                sets: 'Séries',
+                reps: 'Reps',
+                rest: 'Intervalo',
+                load: 'Carga',
+                notes: 'Obs'
+            };
+
+            const today = getTodayFormatted();
+            const changeSummary = `${fieldLabels[field]}: ${oldValue || 'vazio'} → ${cleanNew || 'vazio'}`;
+
+            // Atualiza valor
+            ex[field] = cleanNew;
+
+            // Mantém estritamente até as últimas 2 mudanças com data
+            if (!Array.isArray(ex.history)) ex.history = [];
+            ex.history.unshift({
+                date: today,
+                text: changeSummary
+            });
+            ex.history = ex.history.slice(0, 2);
+
+            // Se alterou a CARGA, alimenta também o banco numérico para o gráfico de evolução
+            if (field === 'load') {
+                const numericWeight = parseFloat(cleanNew.replace(',', '.').replace(/[^0-9.]/g, ''));
+                if (!isNaN(numericWeight)) {
+                    if (!Array.isArray(ex.loadHistory)) ex.loadHistory = [];
+                    ex.loadHistory.push({
+                        date: today,
+                        weight: numericWeight
+                    });
+                }
+            }
+
+            await saveStudentToCloud(st);
+            showToast(`Salvo: ${changeSummary}`, 'success');
+        };
+
+        window.updateWorkoutMeta = async function(field, value) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+            st.workouts[activeWorkoutIndex][field] = value.trim();
+            await saveStudentToCloud(st);
+            showToast('Informação do treino atualizada!', 'success');
+        };
+
+        window.addExerciseToCurrentWorkout = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+
+            const workout = st.workouts[activeWorkoutIndex];
+            if (!Array.isArray(workout.exercises)) workout.exercises = [];
+
+            workout.exercises.push({
+                id: 'ex_' + Date.now(),
+                name: 'Novo Exercício',
+                sets: '3',
+                reps: '12',
+                rest: '45 seg',
+                load: '10 kg',
+                notes: '',
+                history: [],
+                loadHistory: []
+            });
+
+            await saveStudentToCloud(st);
+            showToast('Novo exercício adicionado!', 'success');
+        };
+
+        window.deleteExercise = async function(exIdx) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+            st.workouts[activeWorkoutIndex].exercises.splice(exIdx, 1);
+            await saveStudentToCloud(st);
+            showToast('Exercício removido.', 'info');
+        };
+
+        window.moveExercise = async function(exIdx, direction) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+            const list = st.workouts[activeWorkoutIndex].exercises;
+            const targetIdx = exIdx + direction;
+            if (targetIdx < 0 || targetIdx >= list.length) return;
+
+            const temp = list[exIdx];
+            list[exIdx] = list[targetIdx];
+            list[targetIdx] = temp;
+
+            await saveStudentToCloud(st);
+        };
+
+        window.addNewWorkoutDivision = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+            if (!Array.isArray(st.workouts)) st.workouts = [];
+
+            const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+            const nextLetter = letters[st.workouts.length] || (st.workouts.length + 1);
+
+            st.workouts.push({
+                name: `Treino ${nextLetter}`,
+                focus: 'Definir agrupamento muscular',
+                updatedAt: getTodayFormatted(),
+                exercises: [
+                    {
+                        id: 'ex_' + Date.now(),
+                        name: 'Exercício 1',
+                        sets: '3',
+                        reps: '12',
+                        rest: '45 seg',
+                        load: '0 kg',
+                        notes: '',
+                        history: [],
+                        loadHistory: []
+                    }
+                ]
+            });
+
+            activeWorkoutIndex = st.workouts.length - 1;
+            await saveStudentToCloud(st);
+            showToast(`Treino ${nextLetter} criado!`, 'success');
+        };
+
+        window.deleteCurrentWorkoutDivision = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.workouts || st.workouts.length === 0) return;
+
+            const removedName = st.workouts[activeWorkoutIndex].name;
+            st.workouts.splice(activeWorkoutIndex, 1);
+            activeWorkoutIndex = Math.max(0, activeWorkoutIndex - 1);
+
+            await saveStudentToCloud(st);
+            showToast(`${removedName} excluído.`, 'info');
+        };
+
+        // ==========================================
+        // 6. FREQUÊNCIA (PRESENÇA) E EVOLUÇÃO
+        // ==========================================
+        window.registerAttendanceToday = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+
+            const workoutName = document.getElementById('attendance-workout-select').value;
+            const todayISO = getTodayISO();
+            const todayFormatted = getTodayFormatted();
+
+            if (!Array.isArray(st.attendance)) st.attendance = [];
+
+            // Evita duplicar exatamente o mesmo dia e treino
+            const exists = st.attendance.find(a => a.date === todayISO && a.workout === workoutName);
+            if (exists) {
+                showToast(`Presença no ${workoutName} já registrada hoje!`, 'info');
+                return;
+            }
+
+            st.attendance.push({
+                date: todayISO,
+                displayDate: todayFormatted,
+                workout: workoutName
+            });
+
+            await saveStudentToCloud(st);
+            showToast(`Presença confirmada: ${st.name} (${workoutName})!`, 'success');
+        };
+
+        window.addManualAttendance = async function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            const dateInput = document.getElementById('manual-attendance-date').value;
+            if (!st || !dateInput) {
+                showToast('Selecione uma data válida.', 'error');
+                return;
+            }
+
+            const [y, m, d] = dateInput.split('-');
+            const displayDate = `${d}/${m}/${y}`;
+            const workoutName = document.getElementById('attendance-workout-select').value || 'Treino';
+
+            if (!Array.isArray(st.attendance)) st.attendance = [];
+            st.attendance.push({
+                date: dateInput,
+                displayDate: displayDate,
+                workout: workoutName
+            });
+
+            await saveStudentToCloud(st);
+            showToast(`Presença lançada para ${displayDate}.`, 'success');
+        };
+
+        window.removeAttendance = async function(index) {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st || !st.attendance) return;
+            st.attendance.splice(index, 1);
+            await saveStudentToCloud(st);
+            showToast('Registro de presença removido.', 'info');
+        };
+
+        function renderEvolutionSection(st) {
+            const attendance = st.attendance || [];
+            document.getElementById('kpi-total-sessions').textContent = attendance.length;
+
+            // Presenças últimos 30 dias
+            const thirtyDaysAgo = new Date();
+            thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+            const recentCount = attendance.filter(a => new Date(a.date) >= thirtyDaysAgo).length;
+            document.getElementById('kpi-month-sessions').textContent = recentCount;
+
+            const freqNum = parseInt(st.frequency) || 3;
+            document.getElementById('kpi-target-sessions').textContent = `meta: ~${freqNum * 4}/mês`;
+
+            // Contar total de progressões de carga
+            let totalLoadUpdates = 0;
+            const exercisesWithLoad = [];
+            (st.workouts || []).forEach(w => {
+                (w.exercises || []).forEach(ex => {
+                    if (ex.loadHistory && ex.loadHistory.length > 0) {
+                        totalLoadUpdates += ex.loadHistory.length;
+                        exercisesWithLoad.push({
+                            label: `${w.name} - ${ex.name}`,
+                            data: ex.loadHistory
+                        });
+                    }
+                });
+            });
+            document.getElementById('kpi-load-updates').textContent = totalLoadUpdates;
+
+            // Lista de Presenças
+            const attContainer = document.getElementById('attendance-history-list');
+            if (attendance.length === 0) {
+                attContainer.innerHTML = `<span class="text-xs text-slate-400 italic">Nenhum treino concluído registrado ainda.</span>`;
+            } else {
+                const sorted = attendance.map((item, originalIdx) => ({ ...item, originalIdx }))
+                    .sort((a, b) => b.date.localeCompare(a.date));
+
+                attContainer.innerHTML = sorted.map(item => `
+                    <div class="inline-flex items-center gap-2 bg-personale-purpleLight border border-personale-lilac text-personale-navy px-3 py-1.5 rounded-lg text-xs font-medium">
+                        <i data-lucide="calendar-check" class="w-3.5 h-3.5 text-personale-magenta"></i>
+                        <span><strong>${item.displayDate}</strong> • ${item.workout}</span>
+                        <button onclick="removeAttendance(${item.originalIdx})" title="Remover registro" class="text-personale-purple hover:text-rose-600 ml-1">
+                            <i data-lucide="x" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                `).join('');
+            }
+
+            // Popular Select do Gráfico
+            const selectEl = document.getElementById('chart-exercise-select');
+            const prevSelected = selectEl.value;
+            selectEl.innerHTML = exercisesWithLoad.length > 0
+                ? exercisesWithLoad.map((item, idx) => `<option value="${idx}">${item.label}</option>`).join('')
+                : `<option value="">Sem dados numéricos de carga ainda</option>`;
+
+            if (prevSelected && exercisesWithLoad[prevSelected]) {
+                selectEl.value = prevSelected;
+            }
+
+            window._currentExercisesChartData = exercisesWithLoad;
+            renderLoadChart();
+        }
+
+        window.renderLoadChart = function() {
+            const ctx = document.getElementById('loadEvolutionChart');
+            if (!ctx) return;
+
+            if (loadChartInstance) {
+                loadChartInstance.destroy();
+            }
+
+            const dataList = window._currentExercisesChartData || [];
+            const selectedIdx = document.getElementById('chart-exercise-select').value;
+            const selectedExercise = dataList[selectedIdx];
+
+            const labels = selectedExercise ? selectedExercise.data.map(d => d.date) : ['Sem dados'];
+            const values = selectedExercise ? selectedExercise.data.map(d => d.weight) : [0];
+
+            loadChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: selectedExercise ? `Carga (kg) - ${selectedExercise.label}` : 'Carga (kg)',
+                        data: values,
+                        borderColor: '#6B2168',
+                        backgroundColor: 'rgba(181, 56, 148, 0.14)',
+                        borderWidth: 3,
+                        pointBackgroundColor: '#B53894',
+                        pointBorderColor: '#6B2168',
+                        pointRadius: 5,
+                        tension: 0.25,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: false,
+                            grid: { color: '#f5eff5' }
+                        },
+                        x: {
+                            grid: { display: false }
+                        }
+                    }
+                }
+            });
+        };
+
+        // ==========================================
+        // 7. CADASTRO E EDIÇÃO DE ALUNOS (MODAL)
+        // ==========================================
+        window.openNewStudentModal = function() {
+            document.getElementById('modal-title').textContent = 'Cadastrar Novo Aluno';
+            document.getElementById('form-student-id').value = '';
+            document.getElementById('form-name').value = '';
+            document.getElementById('form-period').value = 'MANHÃ';
+            document.getElementById('form-time').value = '';
+            document.getElementById('form-age').value = '';
+            document.getElementById('form-frequency').value = '3x na semana';
+            document.getElementById('form-start-date').value = getTodayFormatted();
+            document.getElementById('form-goal').value = '';
+            document.getElementById('form-medical').value = '';
+            document.getElementById('delete-student-btn').classList.add('hidden');
+
+            const modal = document.getElementById('student-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.openEditProfileModal = function() {
+            const st = students.find(s => s.id === selectedStudentId);
+            if (!st) return;
+
+            document.getElementById('modal-title').textContent = 'Editar Dados e Anamnese';
+            document.getElementById('form-student-id').value = st.id;
+            document.getElementById('form-name').value = st.name || '';
+            document.getElementById('form-period').value = st.period || 'MANHÃ';
+            document.getElementById('form-time').value = st.time || '';
+            document.getElementById('form-age').value = st.age || '';
+            document.getElementById('form-frequency').value = st.frequency || '3x na semana';
+            document.getElementById('form-start-date').value = st.startDate || '';
+            document.getElementById('form-goal').value = st.goal || '';
+            document.getElementById('form-medical').value = st.medical || '';
+            document.getElementById('delete-student-btn').classList.remove('hidden');
+
+            const modal = document.getElementById('student-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        };
+
+        window.closeStudentModal = function() {
+            const modal = document.getElementById('student-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        window.handleSaveStudent = async function(e) {
+            e.preventDefault();
+            const existingId = document.getElementById('form-student-id').value;
+            const name = document.getElementById('form-name').value.trim();
+            const period = document.getElementById('form-period').value;
+            const time = document.getElementById('form-time').value.trim();
+            const age = document.getElementById('form-age').value;
+            const frequency = document.getElementById('form-frequency').value;
+            const startDate = document.getElementById('form-start-date').value.trim();
+            const goal = document.getElementById('form-goal').value.trim();
+            const medical = document.getElementById('form-medical').value.trim();
+
+            if (!name) return;
+
+            if (existingId) {
+                const st = students.find(s => s.id === existingId);
+                if (st) {
+                    st.name = name;
+                    st.period = period;
+                    st.time = time;
+                    st.age = age ? parseInt(age) : null;
+                    st.frequency = frequency;
+                    st.startDate = startDate;
+                    st.goal = goal;
+                    st.medical = medical;
+                    await saveStudentToCloud(st);
+                    showToast('Dados do aluno atualizados!', 'success');
+                }
+            } else {
+                const newId = 'aluno_' + Date.now();
+                const maxOrder = students.reduce((max, s) => Math.max(max, s.order || 0), 0);
+                const newStudent = {
+                    id: newId,
+                    order: maxOrder + 1,
+                    name,
+                    period,
+                    time,
+                    age: age ? parseInt(age) : null,
+                    frequency,
+                    startDate: startDate || getTodayFormatted(),
+                    goal,
+                    medical,
+                    attendance: [],
+                    workouts: [
+                        {
+                            name: 'Treino A',
+                            focus: 'Geral / Adaptação',
+                            updatedAt: getTodayFormatted(),
+                            exercises: [
+                                {
+                                    id: 'ex_' + Date.now(),
+                                    name: 'Exercício 1',
+                                    sets: '3',
+                                    reps: '12',
+                                    rest: '45 seg',
+                                    load: '10 kg',
+                                    notes: '',
+                                    history: [],
+                                    loadHistory: []
+                                }
+                            ]
+                        }
+                    ]
+                };
+                selectedStudentId = newId;
+                activeWorkoutIndex = 0;
+                await saveStudentToCloud(newStudent);
+                showToast(`Aluno ${name} cadastrado com sucesso!`, 'success');
+            }
+
+            closeStudentModal();
+        };
+
+        window.deleteCurrentStudent = async function() {
+            const existingId = document.getElementById('form-student-id').value;
+            if (!existingId) return;
+
+            students = students.filter(s => s.id !== existingId);
+            pinnedStudentIds = pinnedStudentIds.filter(id => id !== existingId);
+            selectedStudentId = students.length > 0 ? students[0].id : null;
+
+            if (isCloudConnected && currentUser && db) {
+                try {
+                    const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', existingId);
+                    await deleteDoc(docRef);
+                } catch (e) {
+                    console.error(e);
+                }
+            }
+
+            closeStudentModal();
+            renderAll();
+            showToast('Ficha do aluno excluída.', 'info');
+        };
+
+        // ==========================================
+        // 8. NAVEGAÇÃO E UTILITÁRIOS
+        // ==========================================
+        let parsedImportStudents = [];
+
+        window.openImportModal = function() {
+            parsedImportStudents = [];
+            document.getElementById('excel-file-input').value = '';
+            document.getElementById('import-preview-box').classList.add('hidden');
+            document.getElementById('confirm-import-btn').disabled = true;
+            const modal = document.getElementById('import-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            lucide.createIcons();
+        };
+
+        window.closeImportModal = function() {
+            const modal = document.getElementById('import-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        };
+
+        window.handleExcelFilesSelected = async function(event) {
+            const files = Array.from(event.target.files || []);
+            if (files.length === 0) return;
+
+            parsedImportStudents = [];
+            const defaultPeriodSelect = document.getElementById('import-default-period').value;
+            let orderCounter = 1;
+
+            for (const file of files) {
+                const fileNameLower = file.name.toLowerCase();
+                let filePeriod = 'MANHÃ';
+                if (defaultPeriodSelect !== 'AUTO') {
+                    filePeriod = defaultPeriodSelect;
+                } else if (fileNameLower.includes('tarde') || fileNameLower.includes('noite')) {
+                    filePeriod = 'TARDE/NOITE';
+                }
+
+                const arrayBuffer = await file.arrayBuffer();
+                const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+                workbook.SheetNames.forEach((sheetName) => {
+                    const cleanSheet = sheetName.trim();
+                    const lowerSheet = cleanSheet.toLowerCase();
+                    // Ignora abas genéricas de índice/modelo vazio
+                    if (['indice', 'índice', 'modelo', 'resumo', 'capa'].includes(lowerSheet)) return;
+
+                    const worksheet = workbook.Sheets[sheetName];
+                    const rows = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+                    if (!rows || rows.length === 0) return;
+
+                    const studentData = parseSheetRowsToStudent(cleanSheet, rows, filePeriod, orderCounter++);
+                    if (studentData) {
+                        parsedImportStudents.push(studentData);
+                    }
+                });
+            }
+
+            const previewBox = document.getElementById('import-preview-box');
+            const previewList = document.getElementById('import-preview-list');
+            const summaryTitle = document.getElementById('import-summary-title');
+            const confirmBtn = document.getElementById('confirm-import-btn');
+
+            if (parsedImportStudents.length > 0) {
+                previewBox.classList.remove('hidden');
+                summaryTitle.textContent = `${parsedImportStudents.length} fichas prontas para importar`;
+                confirmBtn.disabled = false;
+
+                previewList.innerHTML = parsedImportStudents.map(st => `
+                    <div class="py-2 flex items-center justify-between gap-2">
+                        <div>
+                            <span class="font-bold text-personale-navy">${escapeHtml(st.name)}</span>
+                            <span class="text-slate-500 ml-1">(${st.period}${st.time ? ' • ' + st.time : ''})</span>
+                        </div>
+                        <span class="text-[11px] font-semibold text-personale-purple bg-personale-purpleLight px-2 py-0.5 rounded-full">
+                            ${st.workouts.length} treino(s) • ${st.workouts.reduce((acc, w) => acc + w.exercises.length, 0)} ex.
+                        </span>
+                    </div>
+                `).join('');
+            } else {
+                previewBox.classList.add('hidden');
+                confirmBtn.disabled = true;
+                showToast('Não foi possível identificar fichas válidas neste arquivo.', 'error');
+            }
+        };
+
+        function parseSheetRowsToStudent(sheetName, rows, period, order) {
+            // Extrai horário se vier no nome da aba (ex: "06:00 Mariana" ou "Mariana 06h")
+            let extractedTime = '';
+            let cleanName = sheetName;
+            const timeMatch = sheetName.match(/(\d{1,2}[:hH]\d{0,2})/);
+            if (timeMatch) {
+                extractedTime = timeMatch[1].replace(/[hH]/, ':');
+                if (extractedTime.endsWith(':')) extractedTime += '00';
+                cleanName = sheetName.replace(timeMatch[0], '').replace(/^[-–•\s]+|[-–•\s]+$/g, '').trim() || sheetName;
+            }
+
+            let goal = '';
+            let medical = '';
+            let frequency = '3x na semana';
+            let age = null;
+            let startDate = getTodayFormatted();
+
+            const workouts = [];
+            let currentWorkout = null;
+            let colMap = { name: 0, sets: 1, reps: 2, rest: 3, load: 4, notes: 5 };
+
+            rows.forEach((row) => {
+                const cells = row.map(c => String(c ?? '').trim());
+                const nonEmpty = cells.filter(c => c !== '');
+                if (nonEmpty.length === 0) return;
+
+                const joinedLine = nonEmpty.join(' | ');
+                const lowerLine = joinedLine.toLowerCase();
+
+                // Captura metadados de cabeçalho da planilha
+                cells.forEach((cell, idx) => {
+                    const lc = cell.toLowerCase();
+                    const nextVal = cells[idx + 1] || '';
+                    if ((lc.startsWith('aluno') || lc === 'nome:') && nextVal && nextVal.length > 2) {
+                        cleanName = nextVal;
+                    } else if (lc.includes('objetivo') && nextVal) {
+                        goal = nextVal;
+                    } else if ((lc.includes('restri') || lc.includes('observa') || lc.includes('lesão') || lc.includes('saúde') || lc.includes('clínic')) && nextVal && !currentWorkout) {
+                        medical = medical ? `${medical}; ${nextVal}` : nextVal;
+                    } else if (lc.includes('frequência') || lc.includes('frequencia')) {
+                        if (nextVal) frequency = nextVal;
+                    } else if (lc.includes('horário') || lc.includes('horario')) {
+                        if (nextVal) extractedTime = nextVal;
+                    } else if (lc.includes('idade') && nextVal) {
+                        const parsedAge = parseInt(nextVal);
+                        if (!isNaN(parsedAge)) age = parsedAge;
+                    } else if (lc.includes('início') || lc.includes('inicio') || lc.includes('data')) {
+                        if (nextVal && nextVal.match(/\d{1,2}\/\d{1,2}/)) startDate = nextVal;
+                    }
+                });
+
+                // Detecta início de divisão de treino (Treino A, Treino B, etc.)
+                const workoutHeaderMatch = joinedLine.match(/\b(treino\s*[a-f0-9]|série\s*[a-f0-9])\b/i);
+                if (workoutHeaderMatch && nonEmpty.length <= 4) {
+                    const wName = workoutHeaderMatch[1].replace(/\s+/g, ' ').replace(/^./, m => m.toUpperCase());
+                    const focusPart = nonEmpty.find(c => !c.toLowerCase().includes('treino') && !c.toLowerCase().includes('série')) || 'Treinamento';
+                    currentWorkout = {
+                        name: wName,
+                        focus: focusPart,
+                        updatedAt: startDate,
+                        exercises: []
+                    };
+                    workouts.push(currentWorkout);
+                    return;
+                }
+
+                // Detecta linha de cabeçalho da tabela de exercícios
+                if (lowerLine.includes('exercício') || lowerLine.includes('exercicio')) {
+                    if (!currentWorkout) {
+                        currentWorkout = { name: 'Treino A', focus: 'Geral', updatedAt: startDate, exercises: [] };
+                        workouts.push(currentWorkout);
+                    }
+                    cells.forEach((c, idx) => {
+                        const lc = c.toLowerCase();
+                        if (lc.includes('exerc')) colMap.name = idx;
+                        else if (lc.includes('série') || lc.includes('serie')) colMap.sets = idx;
+                        else if (lc.includes('rep')) colMap.reps = idx;
+                        else if (lc.includes('inter') || lc.includes('desc')) colMap.rest = idx;
+                        else if (lc.includes('carg') || lc.includes('peso')) colMap.load = idx;
+                        else if (lc.includes('obs') || lc.includes('métod') || lc.includes('metod')) colMap.notes = idx;
+                    });
+                    return;
+                }
+
+                // Adiciona exercício se já estivermos dentro de um treino e a linha parecer um exercício válido
+                if (currentWorkout) {
+                    const exName = cells[colMap.name] || nonEmpty[0];
+                    if (exName && exName.length >= 3 && !exName.toLowerCase().startsWith('obs') && !exName.toLowerCase().startsWith('data')) {
+                        const setsVal = cells[colMap.sets] || '';
+                        const repsVal = cells[colMap.reps] || '';
+                        const restVal = cells[colMap.rest] || '';
+                        const loadVal = cells[colMap.load] || '';
+                        const notesVal = cells[colMap.notes] || '';
+
+                        if (setsVal || repsVal || loadVal || nonEmpty.length >= 2) {
+                            currentWorkout.exercises.push({
+                                id: 'ex_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                                name: exName,
+                                sets: setsVal || '3',
+                                reps: repsVal || '12',
+                                rest: restVal || '45 seg',
+                                load: loadVal || '',
+                                notes: notesVal,
+                                history: [],
+                                loadHistory: []
+                            });
+                        }
+                    }
+                }
+            });
+
+            if (workouts.length === 0) {
+                workouts.push({
+                    name: 'Treino A',
+                    focus: 'Geral',
+                    updatedAt: startDate,
+                    exercises: []
+                });
+            }
+
+            return {
+                id: 'aluno_imp_' + order + '_' + Date.now().toString().slice(-5),
+                order,
+                name: cleanName,
+                period,
+                time: extractedTime,
+                age,
+                frequency,
+                startDate,
+                goal: goal || 'Condicionamento e Hipertrofia',
+                medical: medical || 'Nenhuma restrição relatada.',
+                attendance: [],
+                workouts
+            };
+        }
+
+        window.confirmExcelImport = async function() {
+            if (parsedImportStudents.length === 0) return;
+
+            const mode = document.getElementById('import-mode').value;
+            const btn = document.getElementById('confirm-import-btn');
+            btn.disabled = true;
+
+            try {
+                if (mode === 'REPLACE_EXAMPLES') {
+                    // Remove registros anteriores na nuvem e localmente
+                    if (isCloudConnected && currentUser && db) {
+                        for (const oldSt of students) {
+                            const oldRef = doc(db, 'artifacts', appId, 'public', 'data', 'personal_students', oldSt.id);
+                            await deleteDoc(oldRef);
+                        }
+                    }
+                    students = [];
+                    pinnedStudentIds = [];
+                }
+
+                const baseOrder = students.reduce((max, s) => Math.max(max, s.order || 0), 0);
+
+                for (let i = 0; i < parsedImportStudents.length; i++) {
+                    const st = parsedImportStudents[i];
+                    st.order = baseOrder + i + 1;
+                    await saveStudentToCloud(st);
+                }
+
+                if (students.length > 0) {
+                    selectedStudentId = students[0].id;
+                    activeWorkoutIndex = 0;
+                }
+
+                closeImportModal();
+                renderAll();
+                showToast(`${parsedImportStudents.length} alunos importados e sincronizados!`, 'success');
+            } catch (err) {
+                console.error('Erro na importação:', err);
+                showToast('Erro ao salvar fichas importadas.', 'error');
+            } finally {
+                btn.disabled = false;
+            }
+        };
+
+        window.selectStudent = function(id) {
+            selectedStudentId = id;
+            activeWorkoutIndex = 0;
+            renderAll();
+            closeMobileSidebar();
+        };
+
+        window.selectWorkoutTab = function(idx) {
+            activeWorkoutIndex = idx;
+            const st = students.find(s => s.id === selectedStudentId);
+            if (st) {
+                renderWorkoutTabs(st);
+                renderActiveWorkoutExercises(st);
+                lucide.createIcons();
+            }
+        };
+
+        window.switchMainTab = function(tabName) {
+            const wBtn = document.getElementById('tab-btn-workouts');
+            const eBtn = document.getElementById('tab-btn-evolution');
+            const wContent = document.getElementById('tab-content-workouts');
+            const eContent = document.getElementById('tab-content-evolution');
+
+            if (tabName === 'workouts') {
+                wBtn.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-personale-purple text-personale-purple flex items-center gap-2 transition';
+                eBtn.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-personale-navy flex items-center gap-2 transition';
+                wContent.classList.remove('hidden');
+                eContent.classList.add('hidden');
+            } else {
+                eBtn.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-personale-purple text-personale-purple flex items-center gap-2 transition';
+                wBtn.className = 'px-4 py-2.5 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-personale-navy flex items-center gap-2 transition';
+                eContent.classList.remove('hidden');
+                wContent.classList.add('hidden');
+                renderLoadChart();
+            }
+        };
+
+        window.setPeriodFilter = function(period) {
+            periodFilter = period;
+            document.querySelectorAll('.period-btn').forEach(btn => {
+                btn.className = 'period-btn py-1.5 rounded-md text-personale-purple hover:text-personale-navy transition';
+            });
+            const activeBtn = document.getElementById(`filter-${period}`);
+            if (activeBtn) {
+                activeBtn.className = 'period-btn py-1.5 rounded-md bg-white text-personale-navy font-semibold shadow-xs transition';
+            }
+            renderSidebarList();
+            lucide.createIcons();
+        };
+
+        window.togglePinCurrentStudent = function() {
+            if (!selectedStudentId) return;
+            if (pinnedStudentIds.includes(selectedStudentId)) {
+                pinnedStudentIds = pinnedStudentIds.filter(id => id !== selectedStudentId);
+            } else {
+                pinnedStudentIds.push(selectedStudentId);
+            }
+            renderAll();
+        };
+
+        window.unpinStudent = function(id) {
+            pinnedStudentIds = pinnedStudentIds.filter(item => item !== id);
+            renderAll();
+        };
+
+        function setupEventListeners() {
+            document.getElementById('search-student').addEventListener('input', () => {
+                renderSidebarList();
+                lucide.createIcons();
+            });
+
+            // Mobile sidebar toggles
+            document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+                document.getElementById('sidebar').classList.remove('-translate-x-full');
+                document.getElementById('sidebar-overlay').classList.remove('hidden');
+            });
+
+            document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileSidebar);
+            document.getElementById('sidebar-overlay').addEventListener('click', closeMobileSidebar);
+        }
+
+        function closeMobileSidebar() {
+            document.getElementById('sidebar').classList.add('-translate-x-full');
+            document.getElementById('sidebar-overlay').classList.add('hidden');
+        }
+
+        function escapeHtml(text) {
+            if (text === null || text === undefined) return '';
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;");
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bg = type === 'success' ? 'bg-personale-navy text-white border-personale-magenta' :
+                       type === 'error' ? 'bg-rose-600 text-white border-rose-800' :
+                       'bg-personale-purple text-white border-personale-magentaLight';
+
+            toast.className = `${bg} border-l-4 px-4 py-2.5 rounded-lg shadow-lg text-xs sm:text-sm font-medium flex items-center gap-2 transition-all duration-300`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 2800);
+        }
+
+        // Start App
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>
