@@ -464,7 +464,7 @@
     <script type="module">
         // Configuração Supabase do projeto Personale (Project ID: sondkulihexjntlstucp)
         const supabaseConfig = window.PERSONALE_SUPABASE_CONFIG || {
-            url: 'https://sondkulihejntlstucp.supabase.co',
+            url: 'https://sondkulihexjntlstucp.supabase.co',
             anonKey: 'sb_publishable_m51zXOELRYHfMTgcKr36eQ_iI3Cf5yZ',
             table: 'personale_students'
         };
@@ -473,6 +473,8 @@
         let cloudProvider = 'local'; // 'supabase' | 'local'
         let supabasePollTimer = null;
         let lastCloudError = '';
+        let isSavingToCloud = false;
+        let lastLocalMutationAt = 0;
         const LOCAL_STORAGE_KEY = 'personale_students_v1';
 
         // Estado da Aplicação
@@ -568,6 +570,10 @@
         }
 
         async function syncFromSupabase(isInitial = false) {
+            if (isSavingToCloud) return;
+            // Evita que o polling sobrescreva uma edição feita nos últimos 10 segundos antes de concluir o envio
+            if (!isInitial && (Date.now() - lastLocalMutationAt) < 10000) return;
+
             const table = supabaseConfig.table || 'personale_students';
             const rows = await supabaseRequest(`${table}?select=id,data`);
             if (Array.isArray(rows)) {
@@ -675,8 +681,10 @@
         }
 
         async function saveStudentToCloud(student) {
+            lastLocalMutationAt = Date.now();
             saveLocalStudents();
             if (isCloudConnected && cloudProvider === 'supabase') {
+                isSavingToCloud = true;
                 try {
                     updateSyncBadge('saving', 'Salvando...');
                     const table = supabaseConfig.table || 'personale_students';
@@ -695,6 +703,8 @@
                     console.error('Erro ao salvar no Supabase:', err);
                     updateSyncBadge('offline', 'Erro ao sincronizar (Clique)');
                     showToast('Salvo localmente (erro ao enviar para Supabase).', 'error');
+                } finally {
+                    isSavingToCloud = false;
                 }
             } else {
                 showToast('Salvo localmente no navegador.', 'info');
